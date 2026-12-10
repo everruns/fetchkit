@@ -1,0 +1,33 @@
+# Weekly grouped updates, same shape as the other everruns repositories
+# (bashkit, tuika): one PR per ecosystem per week, with a 3-day cooldown so a
+# just-published release has time to be yanked before it lands. Dependabot
+# security updates bypass the cooldown. Everruns Housekeeping reviews and
+# merges these PRs.
+version: 2
+updates:
+  # The single cargo workspace (crates/*), including the Python bindings crate.
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      rust-dependencies:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
