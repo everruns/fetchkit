@@ -1,5 +1,9 @@
 # Fetchkit Knowledge Update Log
 
+## 2026-12-27
+
+* **Maintenance**: Markkit 0.3.4, pdf-inspector 1.27.2, calamine 0.41, tokio 1.55.1; lockfile refresh clears RUSTSEC-2026-0620 (curve25519-dalek) and a yanked pin-project-lite. All checkouts drop persisted credentials. New open threat TM-CONV-005: rakers 0.1.7 pins rquickjs 0.8 (RUSTSEC-2026-0709); its `boa` engine alternative carries a `fast-float` advisory, so `render-rakers` stays opt-in with a sandboxing note until rakers upgrades.
+
 ## 2026-11-10
 
 * **Release 0.7.2**: patch release of the linear readable-extraction fix (TM-DOS-009) so bashkit can pick it up; no public API change.

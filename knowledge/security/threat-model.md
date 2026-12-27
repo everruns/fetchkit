@@ -427,6 +427,7 @@ which could contain hostnames or URL details.
 | TM-CONV-002 | Excessive memory from deeply nested HTML | Medium | Bounded body plus an 8-level nested conversion limit | MITIGATED |
 | TM-CONV-003 | Markdown injection (crafted HTML producing executable markdown) | Low | Fetchkit produces markdown text; execution depends on downstream consumer | **BY DESIGN** |
 | TM-CONV-004 | Entity decoding producing unexpected characters | Low | Limited entity set decoded; no arbitrary numeric entity expansion | MITIGATED |
+| TM-CONV-005 | Hostile page JavaScript exploits the `render-rakers` JS engine | High | Feature off by default and needs an explicit per-request switch; subresource egress denied; rakers 0.1.7 pins rquickjs 0.8 (RUSTSEC-2026-0709, vendored quickjs-ng use-after-free) | **OPEN** |
 
 ### Mitigation Details
 
@@ -434,6 +435,15 @@ which could contain hostnames or URL details.
 The HTML converter skips content inside `head`, `script`, `style`, `noscript`,
 `template`, `iframe`, and `svg` tags, preventing script injection into the
 converted output.
+
+**TM-CONV-005 — Rendered-fetch JS engine (OPEN):**
+`render-rakers` executes page JavaScript in rakers' embedded QuickJS. rakers
+0.1.7 (latest) requires `rquickjs` 0.8, whose vendored quickjs-ng has known
+use-after-free bugs (RUSTSEC-2026-0709, fixed in rquickjs 0.15). rakers' only
+alternative engine, `boa`, pulls `boa_engine` 0.19 with its own advisory
+(`fast-float`, RUSTSEC-2024-0379), so it is not a fix. Until rakers moves to
+rquickjs >= 0.15, treat `render-rakers` as unsafe for untrusted pages unless the
+process is sandboxed. Default builds do not link rquickjs.
 
 **TM-CONV-002 — Deeply nested HTML (MITIGATED):**
 The main HTML parser is character-based and iterative. Rich table cells and
@@ -475,7 +485,9 @@ Signatures for `example.com` are not valid for `other.com`. Optionally,
 
 ### Open Threats (Require Action)
 
-None — all previously open threats have been mitigated.
+| ID | Threat | Severity | Action |
+|----|--------|----------|--------|
+| TM-CONV-005 | Hostile page JavaScript exploits the `render-rakers` JS engine | High | Bump rakers once it requires rquickjs >= 0.15 (RUSTSEC-2026-0709); feature stays opt-in meanwhile |
 
 ### Recently Mitigated (previously open)
 
