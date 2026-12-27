@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies: Markkit 0.3.4, pdf-inspector 1.27.2, calamine 0.41 (deprecated `docs-office` converter), tokio 1.55.1; lockfile refreshed, which clears RUSTSEC-2026-0620 (curve25519-dalek 5.0.0, `bot-auth`) and the yanked pin-project-lite 0.2.17.
+- CI: every `actions/checkout` sets `persist-credentials: false`.
+- README install snippets point at 0.7.
+
+### Security
+
+- Known issue: `render-rakers` (opt-in, off by default) runs page JavaScript in rakers' QuickJS, and rakers 0.1.7 still requires rquickjs 0.8 (RUSTSEC-2026-0709, use-after-free in the vendored quickjs-ng). Render untrusted pages only in a sandboxed process until rakers upgrades (TM-CONV-005).
+
 ## [0.7.2] - 2026-11-10
 
 ### Highlights

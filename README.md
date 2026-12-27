@@ -206,21 +206,24 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-fetchkit = "0.2"
+fetchkit = "0.7"
 ```
 
 Optional rendered fetching:
 
 ```toml
 [dependencies]
-fetchkit = { version = "0.2", features = ["render-rakers"] }
+fetchkit = { version = "0.7", features = ["render-rakers"] }
 ```
 
 `render-rakers` is not enabled by default. It is lightweight partial rendering:
 inline JavaScript can update the DOM before markdown/text conversion, but it is
 not a full browser engine. FetchKit blocks rakers-initiated subresource network
 access in this mode; the initial page still uses FetchKit's normal URL, DNS,
-proxy, timeout, and size policies.
+proxy, timeout, and size policies. Page JavaScript runs in rakers' embedded
+QuickJS (rquickjs 0.8), which has a known use-after-free advisory
+(RUSTSEC-2026-0709) until rakers upgrades; only render untrusted pages in a
+sandboxed process.
 
 ### Basic Fetch
 
