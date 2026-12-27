@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+* **Release 0.7.3**: patch release of the maintenance pass with Markkit 0.3.5 as the minimum; no public API change.
+
 * **Maintenance**: Markkit 0.3.4, pdf-inspector 1.27.2, calamine 0.41, tokio 1.55.1; lockfile refresh clears RUSTSEC-2026-0620 (curve25519-dalek) and a yanked pin-project-lite. All checkouts drop persisted credentials. New open threat TM-CONV-005: rakers 0.1.7 pins rquickjs 0.8 (RUSTSEC-2026-0709); its `boa` engine alternative carries a `fast-float` advisory, so `render-rakers` stays opt-in with a sandboxing note until rakers upgrades.
 
 ## 2026-11-10

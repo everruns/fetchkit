@@ -7,15 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-27
+
+### Highlights
+
+- Markkit 0.3.5: XLS allocation hardening, code blocks stay inside lists and quotes, PDF text in simple fonts with a two-byte `ToUnicode` codespace no longer garbled.
+- Lockfile refresh clears RUSTSEC-2026-0620 (curve25519-dalek, `bot-auth`).
+- Known issue documented: opt-in `render-rakers` still links rquickjs 0.8 (RUSTSEC-2026-0709).
+
 ### Changed
 
-- Dependencies: Markkit 0.3.4, pdf-inspector 1.27.2, calamine 0.41 (deprecated `docs-office` converter), tokio 1.55.1; lockfile refreshed, which clears RUSTSEC-2026-0620 (curve25519-dalek 5.0.0, `bot-auth`) and the yanked pin-project-lite 0.2.17.
+- Dependencies: Markkit 0.3.5, pdf-inspector 1.27.2, calamine 0.41 (deprecated `docs-office` converter), tokio 1.55.1; lockfile refreshed, which clears RUSTSEC-2026-0620 (curve25519-dalek 5.0.0, `bot-auth`) and the yanked pin-project-lite 0.2.17.
 - CI: every `actions/checkout` sets `persist-credentials: false`.
 - README install snippets point at 0.7.
 
 ### Security
 
 - Known issue: `render-rakers` (opt-in, off by default) runs page JavaScript in rakers' QuickJS, and rakers 0.1.7 still requires rquickjs 0.8 (RUSTSEC-2026-0709, use-after-free in the vendored quickjs-ng). Render untrusted pages only in a sandboxed process until rakers upgrades (TM-CONV-005).
+
+### What's Changed
+
+- chore(maintenance): bump deps, harden CI checkouts, track rakers advisory ([#201](https://github.com/everruns/fetchkit/pull/201))
+- chore(deps): bump the rust-dependencies group with 6 updates ([#200](https://github.com/everruns/fetchkit/pull/200))
+- chore(deps): bump the rust-dependencies group with 3 updates ([#199](https://github.com/everruns/fetchkit/pull/199))
+- chore(deps): bump the rust-dependencies group with 10 updates ([#198](https://github.com/everruns/fetchkit/pull/198))
+- chore(ci): bump the github-actions group with 2 updates ([#197](https://github.com/everruns/fetchkit/pull/197))
+- chore(ci): add Dependabot config for cargo and GitHub Actions ([#196](https://github.com/everruns/fetchkit/pull/196))
+
+**Full Changelog**: https://github.com/everruns/fetchkit/compare/v0.7.2...v0.7.3
 
 ## [0.7.2] - 2026-11-10
 
@@ -428,7 +447,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Full Changelog**: https://github.com/everruns/fetchkit/commits/v0.1.0
 
-[Unreleased]: https://github.com/everruns/fetchkit/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/everruns/fetchkit/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/everruns/fetchkit/compare/v0.7.2...v0.7.3
+[0.7.2]: https://github.com/everruns/fetchkit/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/everruns/fetchkit/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/everruns/fetchkit/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/everruns/fetchkit/compare/v0.5.0...v0.6.0

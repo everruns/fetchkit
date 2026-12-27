@@ -293,31 +293,13 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "calamine"
-version = "0.39.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9398389a38765d5f346e2c6fff6515d2b222b3d1578c1177bc2222e9e5f17710"
-dependencies = [
- "atoi_simd",
- "byteorder",
- "cfb 0.16.0",
- "codepage",
- "encoding_rs",
- "fast-float2",
- "log",
- "quick-xml 0.42.0",
- "serde",
- "zip",
-]
-
-[[package]]
-name = "calamine"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a863fe11fe52c6219fa87ebd17ed30b212fd8a2d5275ab20762595417a94bfc6"
 dependencies = [
  "atoi_simd",
  "byteorder",
- "cfb 0.17.0",
+ "cfb",
  "codepage",
  "encoding_rs",
  "fast-float2",
@@ -346,17 +328,6 @@ dependencies = [
  "jobserver",
  "libc",
  "shlex",
-]
-
-[[package]]
-name = "cfb"
-version = "0.16.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fef29b910ef2b9dbecc60168d1568d643c633b0518af970c17e83bd5f6e2c94f"
-dependencies = [
- "fnv",
- "uuid",
- "web-time",
 ]
 
 [[package]]
@@ -883,12 +854,12 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fetchkit"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
  "bytes",
- "calamine 0.41.0",
+ "calamine",
  "ed25519-dalek",
  "futures",
  "libc",
@@ -918,7 +889,7 @@ dependencies = [
 
 [[package]]
 name = "fetchkit-cli"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "async-trait",
  "bytes",
@@ -932,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "fetchkit-python"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "fetchkit",
  "pyo3",
@@ -1680,13 +1651,13 @@ checksum = "c41e0c4fef86961ac6d6f8a82609f55f31b05e4fce149ac5710e439df7619ba4"
 
 [[package]]
 name = "markkit"
-version = "0.3.4"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8245409b444160db43baba203725b0eece449b3e984d86ede09d154eac46ad81"
+checksum = "b35ce3caba43979b17d87a9e4ddf69aa48bd7bf20f1db4e456c4d2fad6752eb7"
 dependencies = [
- "calamine 0.39.0",
- "cfb 0.16.0",
- "quick-xml 0.42.0",
+ "calamine",
+ "cfb",
+ "quick-xml 0.43.0",
  "serde",
  "serde_json",
  "thiserror",
