@@ -156,6 +156,11 @@ fetchkit fetch https://example.com --include-selector article --exclude-selector
 fetchkit map https://docs.example.com --limit 200 --include-path '^/guides/' --search install
 fetchkit map https://docs.example.com --sitemap only -o json
 
+# Crawl a whole site into Markdown files (resumable), politely
+fetchkit crawl https://docs.example.com --out ./site --limit 500 --include-path '^/guides/'
+fetchkit crawl https://docs.example.com --out ./site --limit 1000 --resume
+fetchkit crawl https://docs.example.com --limit 20 -o json   # JSON lines on stdout
+
 # Optional JS/DOM rendering for simple SPAs/docs (requires render-rakers feature)
 fetchkit fetch https://example.com/app --render-rakers
 

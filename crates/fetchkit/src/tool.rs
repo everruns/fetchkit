@@ -706,6 +706,19 @@ impl Tool {
         crate::map::map_with_options(request, self.build_options()).await
     }
 
+    /// Crawl a site with this tool's policy, handing each page to `on_page` as it is done.
+    /// See [`crate::site_crawl`].
+    pub async fn crawl_site<F>(
+        &self,
+        request: crate::site_crawl::SiteCrawlRequest,
+        on_page: F,
+    ) -> Result<crate::site_crawl::SiteCrawlSummary, FetchError>
+    where
+        F: FnMut(crate::site_crawl::SitePage) -> Result<(), String> + Send,
+    {
+        crate::site_crawl::crawl_site(request, self.build_options(), on_page).await
+    }
+
     /// Execute the tool with status updates.
     pub async fn execute_with_status<F>(
         &self,
