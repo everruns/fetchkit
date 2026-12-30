@@ -579,6 +579,14 @@ Unit:
 - URL validation, method parsing.
 - Binary content detection and content-processor dispatch.
 - HTML conversion, entity decoding.
+- HTML tokenizer pass (`html_syntax`): spec edge cases plus properties (idempotent; every `<` left opens a tag whose first `>` ends it).
+
+HTML robustness (`tests/html_robustness.rs`, proptest):
+- Metamorphic: inserting markup browsers never render (scripts with `<` and `</p>` in strings, styles, every comment form, doctypes, processing instructions, noscript, template, hostile attribute values, `<br/>`) changes no visible word in Markdown, text, main focus, headings or title.
+- Differential: visible words and their order match html5ever (dev-dependency only).
+- Arbitrary input never panics and output is deterministic.
+- Framework page shapes (Next.js/Mintlify scripts, Alpine/Vue directives, inline handlers, conditional comments).
+- New converter behavior that depends on tag syntax gets a case in the generators, not only an example test.
 - Newline filtering behavior.
 - DNS policy IP range blocking (IPv4, IPv6, mapped addresses).
 

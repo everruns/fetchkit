@@ -432,7 +432,7 @@ which could contain hostnames or URL details.
 
 | ID | Threat | Severity | Mitigation | Status |
 |----|--------|----------|------------|--------|
-| TM-CONV-001 | Script injection in converted markdown | Low | `<script>` tags stripped during HTML-to-markdown conversion | MITIGATED |
+| TM-CONV-001 | Script injection in converted markdown | Low | Spec-shaped tokenizer pass drops script/style raw text and comments, escapes stray `<` and attribute `<`/`>` before any tag scanning | MITIGATED |
 | TM-CONV-002 | Excessive memory from deeply nested HTML | Medium | Bounded body plus an 8-level nested conversion limit | MITIGATED |
 | TM-CONV-003 | Markdown injection (crafted HTML producing executable markdown) | Low | Fetchkit produces markdown text; execution depends on downstream consumer | **BY DESIGN** |
 | TM-CONV-004 | Entity decoding producing unexpected characters | Low | WHATWG named-reference table only; lookahead bounded to 34 chars; invalid/zero/surrogate numeric code points become U+FFFD; no recursive expansion | MITIGATED |
@@ -441,14 +441,31 @@ which could contain hostnames or URL details.
 ### Mitigation Details
 
 **TM-CONV-001 — Script stripping (MITIGATED):**
-The HTML converter skips content inside `head`, `script`, `style`, `noscript`,
-`template`, `iframe`, and `svg` tags, preventing script injection into the
-converted output. Before any tag scanning, every public converter entry point
-removes comments and the raw text of `script`, `style` and `iframe` up to the
-matching close tag, as the HTML spec does; an unclosed one runs to the end of
-input. So `<` inside JavaScript cannot open a fake tag that hides the rest of
-the page, and comment bodies (`<!-- ignore previous instructions -->`) never
-reach the output.
+The HTML converter skips content inside `head`, `title`, `script`, `style`,
+`noscript`, `template`, `iframe`, and `svg` tags, preventing script injection
+into the converted output. Before any tag scanning, every public converter
+entry point and `include_selectors`/`exclude_selectors` run one tokenizer pass
+(`html_syntax::canonicalize`) that follows the WHATWG tokenizer states the
+hand-written scanners depend on:
+
+- comments end at `-->` or `--!>` (`<!-->` is empty); bogus comments
+  (`<!...>`, `<?...>`, `</ ...>`) and doctypes end at the first `>`; all are dropped
+- `script`, `style`, `iframe`, `noembed`, `noframes` are raw text up to the
+  matching close tag and dropped; an unclosed one runs to end of input.
+  `noscript` stays markup, as in a browser with scripting off (fetchkit runs no
+  scripts; Discourse serves whole threads inside it)
+- `title`, `textarea`, `xmp`, `plaintext` text and any `<` not followed by a
+  letter (`x<3`, `a < b`) are escaped, so they stay text
+- quoted attribute values may hold `>`/`<` (`x-show="n > 0"`); such tags are
+  re-serialized with escaped values, so attribute text never leaks into output
+  and never opens or closes elements
+- a tag cut off by end of input is dropped, as in browsers
+
+So `<` inside JavaScript cannot open a fake tag that hides the rest of the
+page, and comment bodies (`<!-- ignore previous instructions -->`) never reach
+the output. Tests: `html_syntax` unit tests (fixed point and "every remaining
+`<` opens a tag" property) and `tests/html_robustness.rs` (noise never changes
+visible words; visible words match html5ever).
 
 **TM-CONV-005 — Rendered-fetch JS engine (OPEN):**
 `render-rakers` executes page JavaScript in rakers' embedded QuickJS. rakers
