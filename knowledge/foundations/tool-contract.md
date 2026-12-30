@@ -279,6 +279,24 @@ Provide a builder to configure tool options, including:
 - URL allow/block lists, host/port policy, DNS policy, redirect validation, body caps, and
   timeout behavior apply to every discovered page.
 
+### Site Map
+
+- `fetchkit::map::map_with_options`, `Tool::map`, CLI `fetchkit map`, and the tool's
+  `map: true` (+ `map_limit` default 100 / max 500, `map_search`) list a site's URLs without
+  fetching its pages.
+- The start page is fetched first; when it redirects to another host (`www.` to apex), that
+  host is mapped. Order: start URL, sitemaps, `/llms.txt` links, start-page links.
+- Sitemaps: `Sitemap:` lines of robots.txt, else `/sitemap.xml`; indexes followed; gzip and
+  plain-text sitemaps read; at most 20 files of 10 MiB. A sitemap on another host is read
+  only over https; every request passes URL/DNS policy.
+- Scope: same host (`include_subdomains` adds subdomains), http(s), no userinfo, no static
+  assets; `include_paths` / `exclude_paths` are regexes on the path (32 each, 1 MiB compiled);
+  `search` is a case-insensitive substring of URL or link title.
+- robots.txt (RFC 9309, `fetchkit::robots`) rules for the User-Agent's product token
+  (`fetchkit` by default) apply unless `ignore_robots`; `Crawl-delay` is returned.
+- URLs dedupe without fragment and trailing slash; at most 50,000 URLs are read and
+  `limit` (default 100, max 5000) returned, with `truncated` when more matched.
+
 ### SSRF Prevention (DNS Policy)
 
 By default, Fetchkit blocks connections to private/reserved IP ranges:

@@ -676,6 +676,14 @@ impl Tool {
         fetch_with_options(req, self.build_options()).await
     }
 
+    /// List a site's URLs with this tool's policy (robots.txt, sitemaps, llms.txt, links).
+    pub async fn map(
+        &self,
+        request: crate::map::MapRequest,
+    ) -> Result<crate::map::MapResult, FetchError> {
+        crate::map::map_with_options(request, self.build_options()).await
+    }
+
     /// Execute the tool with status updates.
     pub async fn execute_with_status<F>(
         &self,
@@ -858,7 +866,9 @@ fn validate_args(tool: &Tool, args: &Value) -> Result<(), ToolError> {
             "as_text" => tool.enable_text,
             "save_to_file" => tool.enable_save_to_file,
             "content_focus" | "if_none_match" | "if_modified_since" | "crawl" | "max_pages"
-            | "include_selectors" | "exclude_selectors" => true,
+            | "include_selectors" | "exclude_selectors" | "map" | "map_limit" | "map_search" => {
+                true
+            }
             "render" => tool.enable_render_rakers,
             _ => false,
         };
@@ -1015,6 +1025,32 @@ fn build_input_schema(
         }),
     );
 
+    properties.insert(
+        "map".to_string(),
+        json!({
+            "type": "boolean",
+            "default": false,
+            "description": "List the site's URLs (robots.txt, sitemaps, llms.txt, page links) instead of fetching the page. Cheap way to find the right page before fetching it."
+        }),
+    );
+    properties.insert(
+        "map_limit".to_string(),
+        json!({
+            "type": "integer",
+            "minimum": 1,
+            "maximum": crate::map::MAX_TOOL_MAP_LIMIT,
+            "default": crate::map::DEFAULT_MAP_LIMIT,
+            "description": "Maximum URLs returned by map."
+        }),
+    );
+    properties.insert(
+        "map_search".to_string(),
+        json!({
+            "type": "string",
+            "description": "With map: keep only URLs or link titles containing this text."
+        }),
+    );
+
     json!({
         "type": "object",
         "properties": properties,
@@ -1044,6 +1080,7 @@ fn build_output_schema() -> Value {
             "word_count": {"type": "integer", "minimum": 0},
             "quality": {"type": "object"},
             "crawl": {"type": "object"},
+            "map": {"type": "object"},
             "redirect_chain": {"type": "array", "items": {"type": "string"}},
             "is_paywall": {"type": "boolean"},
             "rendered_by": {"type": "string", "enum": ["rakers"]}
@@ -1185,6 +1222,27 @@ fn build_help(tool: &Tool) -> String {
         "\"full\"",
         parameter_description(tool.locale(), "content_focus"),
     ));
+    rows.push(table_row(
+        "map",
+        "boolean",
+        "no",
+        "false",
+        parameter_description(tool.locale(), "map"),
+    ));
+    rows.push(table_row(
+        "map_limit",
+        "integer",
+        "no",
+        "100",
+        parameter_description(tool.locale(), "map_limit"),
+    ));
+    rows.push(table_row(
+        "map_search",
+        "string",
+        "no",
+        "—",
+        parameter_description(tool.locale(), "map_search"),
+    ));
     for name in ["include_selectors", "exclude_selectors"] {
         rows.push(table_row(
             name,
@@ -1309,6 +1367,11 @@ fn parameter_description(locale: &str, field: &str) -> &'static str {
         (true, "crawl") => "Обмежене same-origin виявлення сторінок для агентів",
         (true, "max_pages") => "Максимум сторінок для crawl, включно з початковою",
         (true, "render") => "Необов’язковий backend рендерингу: `rakers`",
+        (true, "map") => {
+            "Перелік URL сайту (robots.txt, sitemap, llms.txt, посилання) замість сторінки"
+        }
+        (true, "map_limit") => "Максимум URL для map",
+        (true, "map_search") => "Для map: лише URL або назви з цим текстом",
         (true, "include_selectors") => "CSS-селектори елементів, які залишити (лише вони)",
         (true, "exclude_selectors") => "CSS-селектори елементів, які прибрати",
         (false, "url") => "HTTP/HTTPS URL, or a bare domain URL normalized to `https://`",
@@ -1320,6 +1383,11 @@ fn parameter_description(locale: &str, field: &str) -> &'static str {
         (false, "crawl") => "Bounded same-origin page discovery for agents",
         (false, "max_pages") => "Maximum crawl pages, including the seed",
         (false, "render") => "Optional rendered-fetch backend: `rakers`",
+        (false, "map") => {
+            "List the site's URLs (robots.txt, sitemaps, llms.txt, links) instead of the page"
+        }
+        (false, "map_limit") => "Maximum URLs returned by map",
+        (false, "map_search") => "With map: only URLs or titles containing this text",
         (false, "include_selectors") => "CSS selectors of the only elements to keep",
         (false, "exclude_selectors") => "CSS selectors of elements to drop",
         _ => "",
@@ -1602,6 +1670,19 @@ mod tests {
             "max_pages": 3
         }));
         assert!(ok.is_ok());
+    }
+
+    #[test]
+    fn test_execution_accepts_map_arguments() {
+        let ok = Tool::default().execution(json!({
+            "url": "https://example.com",
+            "map": true,
+            "map_limit": 50,
+            "map_search": "docs"
+        }));
+        assert!(ok.is_ok());
+        let schema = Tool::default().input_schema();
+        assert_eq!(schema["properties"]["map_limit"]["maximum"], 500);
     }
 
     #[test]

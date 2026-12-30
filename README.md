@@ -152,6 +152,10 @@ fetchkit fetch https://example.com --hardened
 fetchkit fetch https://example.com --content-focus agent --crawl --max-pages 5
 fetchkit fetch https://example.com --include-selector article --exclude-selector .ads
 
+# List a site's URLs (robots.txt, sitemaps, llms.txt, start-page links)
+fetchkit map https://docs.example.com --limit 200 --include-path '^/guides/' --search install
+fetchkit map https://docs.example.com --sitemap only -o json
+
 # Optional JS/DOM rendering for simple SPAs/docs (requires render-rakers feature)
 fetchkit fetch https://example.com/app --render-rakers
 
@@ -320,6 +324,9 @@ response = tool.fetch("https://example.com")
 | `if_none_match` | string? | ETag for conditional `If-None-Match` |
 | `if_modified_since` | string? | Timestamp for conditional `If-Modified-Since` |
 | `render` | string? | `"rakers"` to opt into rendered fetch when enabled |
+| `map` | bool? | Return the site's URLs (Markdown list in `content`, details in `map`) instead of the page |
+| `map_limit` | int? | Most URLs for `map`; default 100, max 500 (library/CLI: 5000) |
+| `map_search` | string? | With `map`: only URLs or link titles containing this text |
 | `include_selectors` | string[]? | CSS selectors of the only HTML elements to keep (`["article", ".docs"]`); applied before `content_focus` |
 | `exclude_selectors` | string[]? | CSS selectors of HTML elements to drop (`[".ads", "#comments"]`) |
 

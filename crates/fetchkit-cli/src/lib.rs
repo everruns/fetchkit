@@ -217,6 +217,40 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
             )?;
             host.serve_mcp(tool).await.map_err(|e| fail(host, e))
         }
+        Some(Commands::Map {
+            url,
+            output,
+            limit,
+            search,
+            include_paths,
+            exclude_paths,
+            sitemap,
+            include_subdomains,
+            ignore_robots,
+            user_agent,
+            hardened,
+            allow_env_proxy,
+        }) => {
+            let flags = ToolFlags {
+                user_agent,
+                hardened,
+                allow_env_proxy,
+                bot_auth_key: None,
+                bot_auth_agent: None,
+                render_rakers: false,
+            };
+            let request = fetchkit::map::MapRequest {
+                url,
+                limit: Some(limit),
+                search,
+                include_paths,
+                exclude_paths,
+                sitemap: sitemap.into(),
+                include_subdomains,
+                ignore_robots,
+            };
+            run_map(host, flags, request, output).await
+        }
         Some(Commands::Fetch {
             url,
             output,
@@ -393,6 +427,63 @@ async fn run_fetch(
     }
 }
 
+/// Sitemap use for the map subcommand
+#[derive(Debug, Clone, Copy, Default, ValueEnum)]
+enum SitemapArg {
+    /// Sitemaps plus llms.txt and page links
+    #[default]
+    Include,
+    /// No sitemaps
+    Skip,
+    /// Sitemaps only
+    Only,
+}
+
+impl From<SitemapArg> for fetchkit::map::SitemapMode {
+    fn from(arg: SitemapArg) -> Self {
+        match arg {
+            SitemapArg::Include => Self::Include,
+            SitemapArg::Skip => Self::Skip,
+            SitemapArg::Only => Self::Only,
+        }
+    }
+}
+
+async fn run_map(
+    host: &dyn CliHost,
+    flags: ToolFlags,
+    request: fetchkit::map::MapRequest,
+    output: OutputFormat,
+) -> Result<(), Exit> {
+    let tool = build_tool(host, flags, &DocumentArgs::default())?;
+    match tool.map(request).await {
+        Ok(result) => match output {
+            OutputFormat::Md => {
+                let mut text = String::new();
+                for link in &result.links {
+                    text.push_str(&link.url);
+                    text.push('\n');
+                }
+                for warning in &result.warnings {
+                    host.write_stderr(&format!("warning: {warning}\n"));
+                }
+                if result.truncated {
+                    host.write_stderr("warning: more URLs matched than --limit allowed\n");
+                }
+                host.write_stdout(&text).map_err(|_| Exit(1))
+            }
+            OutputFormat::Json => {
+                let json = serde_json::to_string_pretty(&result).map_err(|e| {
+                    host.write_stderr(&format!("Error serializing response: {e}\n"));
+                    Exit(1)
+                })?;
+                writeln_out(host, &json)
+            }
+        },
+        Err(e) => Err(fail(host, e)),
+    }
+}
+
 /// Output format for fetch subcommand
 #[derive(Debug, Clone, Copy, Default, ValueEnum)]
 enum OutputFormat {
@@ -473,6 +564,55 @@ enum Commands {
 
         #[command(flatten)]
         documents: DocumentArgs,
+    },
+    /// List a site's URLs from robots.txt, sitemaps, llms.txt and the start page's links
+    Map {
+        /// Start URL; its host bounds the map
+        url: String,
+
+        /// Output format: md (one URL per line) or json
+        #[arg(long, short, default_value = "md")]
+        output: OutputFormat,
+
+        /// Maximum URLs (max 5000)
+        #[arg(long, default_value_t = fetchkit::map::DEFAULT_MAP_LIMIT)]
+        limit: usize,
+
+        /// Keep only URLs or link titles containing this text
+        #[arg(long)]
+        search: Option<String>,
+
+        /// Keep only URLs whose path matches this regex (repeatable)
+        #[arg(long = "include-path", value_name = "REGEX")]
+        include_paths: Vec<String>,
+
+        /// Leave out URLs whose path matches this regex (repeatable)
+        #[arg(long = "exclude-path", value_name = "REGEX")]
+        exclude_paths: Vec<String>,
+
+        /// Sitemap use: include, skip, or only
+        #[arg(long, default_value = "include")]
+        sitemap: SitemapArg,
+
+        /// Also keep subdomains of the start host
+        #[arg(long)]
+        include_subdomains: bool,
+
+        /// Keep URLs that robots.txt disallows
+        #[arg(long)]
+        ignore_robots: bool,
+
+        /// Custom User-Agent
+        #[arg(long)]
+        user_agent: Option<String>,
+
+        /// Apply the hardened outbound policy profile
+        #[arg(long)]
+        hardened: bool,
+
+        /// Allow HTTP_PROXY/HTTPS_PROXY/NO_PROXY from the environment
+        #[arg(long)]
+        allow_env_proxy: bool,
     },
     /// Fetch URL and output as markdown with metadata frontmatter
     Fetch {
