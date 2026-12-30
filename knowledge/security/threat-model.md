@@ -426,7 +426,7 @@ which could contain hostnames or URL details.
 | TM-CONV-001 | Script injection in converted markdown | Low | `<script>` tags stripped during HTML-to-markdown conversion | MITIGATED |
 | TM-CONV-002 | Excessive memory from deeply nested HTML | Medium | Bounded body plus an 8-level nested conversion limit | MITIGATED |
 | TM-CONV-003 | Markdown injection (crafted HTML producing executable markdown) | Low | Fetchkit produces markdown text; execution depends on downstream consumer | **BY DESIGN** |
-| TM-CONV-004 | Entity decoding producing unexpected characters | Low | Limited entity set decoded; no arbitrary numeric entity expansion | MITIGATED |
+| TM-CONV-004 | Entity decoding producing unexpected characters | Low | WHATWG named-reference table only; lookahead bounded to 34 chars; invalid/zero/surrogate numeric code points become U+FFFD; no recursive expansion | MITIGATED |
 | TM-CONV-005 | Hostile page JavaScript exploits the `render-rakers` JS engine | High | Feature off by default and needs an explicit per-request switch; subresource egress denied; rakers 0.1.7 pins rquickjs 0.8 (RUSTSEC-2026-0709, vendored quickjs-ng use-after-free) | **OPEN** |
 
 ### Mitigation Details

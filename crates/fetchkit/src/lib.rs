@@ -85,6 +85,7 @@ mod convert;
 mod crawl;
 mod dns;
 pub mod documents;
+mod entities;
 mod error;
 pub mod fetchers;
 pub mod file_saver;
