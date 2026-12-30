@@ -134,6 +134,18 @@ pub struct FetchRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render: Option<RenderMode>,
 
+    /// List the site's URLs (robots.txt, sitemaps, llms.txt, links) instead of fetching.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<bool>,
+
+    /// Most URLs a map returns (default 100).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_limit: Option<usize>,
+
+    /// Keep only mapped URLs (or link titles) containing this text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_search: Option<String>,
+
     /// CSS selectors of the only HTML elements to keep (e.g. `["article", ".content"]`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include_selectors: Option<Vec<String>>,
@@ -285,6 +297,17 @@ impl FetchRequest {
     /// Check if bounded crawl discovery is requested.
     pub fn wants_crawl(&self) -> bool {
         self.crawl.unwrap_or(false)
+    }
+
+    /// Check if a site map is requested.
+    pub fn wants_map(&self) -> bool {
+        self.map.unwrap_or(false)
+    }
+
+    /// Ask for the site's URLs instead of the page.
+    pub fn map(mut self, enable: bool) -> Self {
+        self.map = Some(enable);
+        self
     }
 
     /// Check if rakers rendering is requested.
@@ -654,6 +677,10 @@ pub struct FetchResponse {
     /// Rendering backend used before conversion, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rendered_by: Option<String>,
+
+    /// Site map, when `map` was requested
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map: Option<crate::map::MapResult>,
 
     /// Seconds a throttled (429/503) server asked to wait, when fetchkit did not wait it out.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -129,6 +129,7 @@ only allow connections to publicly-routable IP addresses by default.
 | TM-SSRF-005 | DNS rebinding (hostname resolves to public IP, then re-resolves to private) | High | Pin DNS resolution via `reqwest::ClientBuilder::resolve()`; validated IP used for connection | MITIGATED |
 | TM-SSRF-006 | IPv6-mapped IPv4 (::ffff:127.0.0.1) | High | `to_canonical()` extracts IPv4 from mapped addresses before range check | MITIGATED |
 | TM-SSRF-011 | IPv4-compatible IPv6 (::127.0.0.1) and 6to4 (2002:7f00:1::) | Medium | Extract embedded IPv4 from deprecated IPv4-compatible and 6to4 addresses, validate against blocked ranges | MITIGATED |
+| TM-SSRF-012 | robots.txt or sitemap index points discovery at internal or foreign hosts | Medium | Sitemaps on another host only over https; every sitemap/robots/llms.txt request goes through URL allow/block lists, DNS policy and per-hop redirect validation; mapped URLs are limited to the start host (or its subdomains) | MITIGATED |
 | TM-SSRF-007 | DNS names resolving to private IPs | Critical | Post-resolution IP check catches all DNS-to-private-IP scenarios | MITIGATED |
 | TM-SSRF-008 | Kubernetes service DNS (*.svc.cluster.local) | High | Resolves to cluster IPs which are private ranges; blocked by IP check | MITIGATED |
 | TM-SSRF-009 | URL with credentials (http://user:pass@internal) | Medium | Credentials in URL passed through to reqwest; no credential stripping | **ACCEPTED** |
@@ -303,6 +304,7 @@ to protect against changes between validation and write.
 | TM-DOS-009 | Quadratic CPU in readable/agent extraction | Medium | `'<article>' * N + '</article>'` made the readable pass rescan the rest of the body per nested open (O(N x len): 20k opens took 0.7 s debug, 200k extrapolated to minutes). Closes are now matched in one forward pass, substring searches resume from cached positions, and scored candidate bytes are capped at 8x the document. Regression: `test_extract_readable_content_linear_on_hostile_nesting` | MITIGATED |
 | TM-DOS-010 | Retry amplification or hostile `Retry-After` stalling a fetch | Low | At most two extra requests per fetch (one Markdown-Accept fallback on 4xx, one Retry-After retry); waits above `max_retry_wait` (default 10 s) are reported via `retry_after_seconds`, never slept; absurd values saturate. Regression: `long_retry_after_is_reported_not_slept` | MITIGATED |
 | TM-DOS-011 | CPU exhaustion through include/exclude selectors on hostile nesting | Low | One streaming pass; selector count/length/compound caps; combinators consider at most 256 ancestors (O(page x 256 x compounds)). Regression: `select::tests::hostile_nesting_stays_linear` | MITIGATED |
+| TM-DOS-012 | Huge or hostile sitemaps, robots.txt and path regexes in `map` | Medium | 20 sitemap files, 10 MiB each (gzip capped after decompression), 50,000 URLs read, 512 KiB robots.txt with 2,048 rules, wildcard matching without exponential backtracking, regexes size-limited on the linear-time `regex` crate | MITIGATED |
 
 ### Mitigation Details
 

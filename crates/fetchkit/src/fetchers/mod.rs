@@ -5,7 +5,7 @@
 
 mod arxiv;
 mod crossref;
-mod default;
+pub(crate) mod default;
 mod docs_site;
 mod github_actions_run;
 mod github_code;
