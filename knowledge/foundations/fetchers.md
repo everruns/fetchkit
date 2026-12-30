@@ -410,6 +410,9 @@ is delegated.
 `ReqwestTransport`). reqwest is built with default features off; the default
 `reqwest-tls` feature adds rustls (reqwest's default provider), HTTP/2, system
 proxy discovery, and gzip/brotli/deflate decoding for `ReqwestTransport`.
+`ReqwestTransport` builds a fresh client per request but shares one process-wide
+rustls config (same provider and platform verifier reqwest would pick, resumption
+off), so system root certificates are loaded once rather than per request.
 Embedders that supply their own transport (bashkit: ring-only rustls) disable
 default features so fetchkit adds no second TLS stack or aws-lc-sys. A host application can supply its own transport to route
 fetchkit through a dedicated egress boundary without weakening any security policy.

@@ -18,6 +18,8 @@ default = ["reqwest-tls", "docs-pdf", "docs-markkit"]
 # features and leave this off (see knowledge/foundations/fetchers.md).
 reqwest-tls = [
     "reqwest/default-tls",
+    "dep:rustls",
+    "dep:rustls-platform-verifier",
     "reqwest/charset",
     "reqwest/http2",
     "reqwest/system-proxy",
@@ -42,6 +44,8 @@ render-rakers = ["dep:rakers"]
 [dependencies]
 tokio = { workspace = true }
 reqwest = { workspace = true }
+rustls = { workspace = true, optional = true }
+rustls-platform-verifier = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 schemars = { workspace = true }
@@ -72,6 +76,8 @@ sha2 = { workspace = true, optional = true }
 rand = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Self-signed TLS server for the shared-TLS-config verification test.
+tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "aws_lc_rs"] }
 wiremock = { workspace = true }
 tempfile = { workspace = true }
 tokio-test = "0.4"

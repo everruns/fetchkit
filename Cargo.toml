@@ -21,6 +21,10 @@ tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "time", "
 # default), so embedders that supply their own `HttpTransport` (e.g. bashkit,
 # ring-only rustls) do not get a second TLS stack or aws-lc-sys.
 reqwest = { version = "0.13", default-features = false, features = ["stream", "json"] }
+# Same rustls/verifier reqwest's `default-tls` uses, so ReqwestTransport can build the
+# TLS config once and hand it to each per-request client (see transport.rs).
+rustls = { version = "0.23.4", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
+rustls-platform-verifier = ">=0.6.0, <0.8.0"
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
