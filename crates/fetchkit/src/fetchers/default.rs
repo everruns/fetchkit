@@ -182,6 +182,8 @@ pub(crate) fn build_headers(
         HeaderValue::from_str(accept).unwrap_or_else(|_| HeaderValue::from_static("*/*")),
     );
 
+    crate::headers::apply(&mut headers, &request.headers);
+
     // Conditional request headers
     if let Some(ref etag) = request.if_none_match {
         if let Ok(v) = HeaderValue::from_str(etag) {
@@ -479,6 +481,9 @@ impl Fetcher for DefaultFetcher {
         // Selectors are checked before anything goes out.
         let selection = crate::select::ContentSelection::from_request(&request)
             .map_err(|err| FetchError::InvalidSelector(err.to_string()))?;
+        if let Some(custom) = &request.headers {
+            crate::headers::parse_headers(custom)?;
+        }
         let max_body_size = options.max_body_size.unwrap_or(DEFAULT_MAX_BODY_SIZE);
 
         let accept = if wants_markdown {
@@ -998,6 +1003,7 @@ pub(crate) async fn send_request_following_redirects(
     } else {
         TransportMethod::Get
     };
+    let first_origin = initial_url.origin();
     let mut current_url = initial_url;
     let mut redirect_chain = Vec::new();
 
@@ -1006,7 +1012,13 @@ pub(crate) async fn send_request_following_redirects(
         // honor the caller's allow/block prefix policy.
         super::validate_url_policy(&current_url, options)?;
         // THREAT[TM-AUTH]: re-sign bot-auth headers per hop so each authority is covered.
-        let request_headers = apply_bot_auth_if_enabled(headers.clone(), options, &current_url);
+        // THREAT[TM-INPUT-012]: custom headers (credentials) stay on the first origin.
+        let hop_headers = if current_url.origin() == first_origin {
+            headers.clone()
+        } else {
+            crate::headers::cross_origin(&headers)
+        };
+        let request_headers = apply_bot_auth_if_enabled(hop_headers, options, &current_url);
         // THREAT[TM-SSRF-001]/[TM-SSRF-005]: resolve-then-check produces the pinned addrs
         // the transport must connect to.
         let pinned_addrs = pinned_addrs_for_url(&current_url, options)?;
@@ -1836,6 +1848,69 @@ mod tests {
             dns_policy: DnsPolicy::allow_all(),
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn custom_headers_are_sent_and_stay_on_their_origin() {
+        use wiremock::matchers::{header, header_exists};
+        let other = MockServer::start().await;
+        // The other origin must not see the credentials.
+        Mock::given(method("GET"))
+            .and(header_exists("authorization"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&other)
+            .await;
+        Mock::given(method("GET"))
+            .and(header("accept-language", "uk"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/plain")
+                    .set_body_string("elsewhere"),
+            )
+            .mount(&other)
+            .await;
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/start"))
+            .and(header("authorization", "Bearer secret"))
+            .and(header("accept-language", "uk"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", "/same"))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/same"))
+            .and(header("authorization", "Bearer secret"))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("location", format!("{}/x", other.uri())),
+            )
+            .mount(&server)
+            .await;
+
+        let request = FetchRequest::new(format!("{}/start", server.uri()))
+            .header("Authorization", "Bearer secret")
+            .header("Accept-Language", "uk");
+        let response = DefaultFetcher::new()
+            .fetch(&request, &retry_options())
+            .await
+            .unwrap();
+        assert_eq!(response.status_code, 200);
+        assert_eq!(response.content.as_deref(), Some("elsewhere"));
+    }
+
+    #[tokio::test]
+    async fn invalid_custom_header_fails_before_any_request() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let request = FetchRequest::new(server.uri()).header("X-A", "a\r\nHost: evil");
+        let err = DefaultFetcher::new()
+            .fetch(&request, &retry_options())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, FetchError::InvalidHeader(_)), "{err}");
     }
 
     #[tokio::test]

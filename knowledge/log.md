@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+* **Headers and several URLs**: custom request headers (`headers`, CLI `-H`), kept to the first origin across redirects (TM-INPUT-012). `fetchkit fetch` takes several URLs or `--urls-file` and fetches them concurrently.
+
 * **Crawl**: `fetchkit crawl` / `site_crawl` crawls a whole site breadth first within the map scope, politely (delay, Crawl-delay, Retry-After pause), streaming pages; `--out DIR` writes Markdown files plus a resumable journal. The agent tool's bounded `crawl: true` is unchanged. Threats TM-INPUT-011, TM-DOS-013.
 * **Default focus**: unset `content_focus` now means `agent` for Markdown/text (raw HTML stays `full`), after the focus-fallback fix cut agent's lost-half pages to 2 of 70 (full: 1) at F1 0.656 vs 0.497. The `full` default returned menus and footers to agents.
 

@@ -90,6 +90,7 @@ mod entities;
 mod error;
 pub mod fetchers;
 pub mod file_saver;
+pub mod headers;
 pub mod map;
 pub mod probe_cache;
 pub mod retry;

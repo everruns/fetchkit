@@ -318,10 +318,12 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
             content_focus,
             include_selectors,
             exclude_selectors,
+            headers,
             user_agent,
             hardened,
             allow_env_proxy,
         }) => {
+            let headers = parse_header_args(host, headers)?;
             let flags = ToolFlags {
                 user_agent,
                 hardened,
@@ -339,6 +341,7 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
             if !exclude_selectors.is_empty() {
                 page.exclude_selectors = Some(exclude_selectors);
             }
+            page.headers = headers;
             let delay = match delay {
                 Some(seconds) if !(0.0..=60.0).contains(&seconds) => {
                     return Err(fail(host, "--delay must be 0 to 60 seconds"));
@@ -363,7 +366,9 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
             crawl::run_crawl(host, tool, request, output, out, resume).await
         }
         Some(Commands::Fetch {
-            url,
+            mut urls,
+            urls_file,
+            concurrency,
             output,
             user_agent,
             hardened,
@@ -376,8 +381,21 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
             render_rakers,
             include_selectors,
             exclude_selectors,
+            headers,
             documents,
         }) => {
+            let headers = parse_header_args(host, headers)?;
+            if let Some(file) = urls_file {
+                let text = host
+                    .read_file(&file)
+                    .map_err(|e| fail(host, format!("cannot read {file}: {e}")))?;
+                urls.extend(
+                    text.lines()
+                        .map(str::trim)
+                        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                        .map(String::from),
+                );
+            }
             let flags = ToolFlags {
                 user_agent,
                 hardened,
@@ -388,7 +406,7 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
             };
             run_fetch(
                 host,
-                &url,
+                (urls, concurrency),
                 flags,
                 &documents,
                 output,
@@ -396,6 +414,7 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
                 crawl,
                 max_pages,
                 (include_selectors, exclude_selectors),
+                headers,
             )
             .await
         }
@@ -406,6 +425,24 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
             Err(Exit(1))
         }
     }
+}
+
+/// `--header` values as a header map, checked up front.
+fn parse_header_args(
+    host: &dyn CliHost,
+    lines: Vec<String>,
+) -> Result<Option<std::collections::BTreeMap<String, String>>, Exit> {
+    if lines.is_empty() {
+        return Ok(None);
+    }
+    let mut headers = std::collections::BTreeMap::new();
+    for line in &lines {
+        let (name, value) =
+            fetchkit::headers::parse_header_line(line).map_err(|e| fail(host, e))?;
+        headers.insert(name, value);
+    }
+    fetchkit::headers::parse_headers(&headers).map_err(|e| fail(host, e))?;
+    Ok(Some(headers))
 }
 
 /// Tool-shaping flags shared by `fetch` and `mcp`.
@@ -494,7 +531,7 @@ fn build_tool(
 #[allow(clippy::too_many_arguments)]
 async fn run_fetch(
     host: &dyn CliHost,
-    url: &str,
+    (urls, concurrency): (Vec<String>, usize),
     flags: ToolFlags,
     documents: &DocumentArgs,
     output: OutputFormat,
@@ -502,9 +539,11 @@ async fn run_fetch(
     crawl: bool,
     max_pages: usize,
     (include_selectors, exclude_selectors): (Vec<String>, Vec<String>),
+    headers: Option<std::collections::BTreeMap<String, String>>,
 ) -> Result<(), Exit> {
     // Build request with markdown conversion
-    let mut request = FetchRequest::new(url).as_markdown();
+    let mut request = FetchRequest::new("").as_markdown();
+    request.headers = headers;
     if !include_selectors.is_empty() {
         request = request.include_selectors(include_selectors);
     }
@@ -523,6 +562,10 @@ async fn run_fetch(
 
     let tool = build_tool(host, flags, documents)?;
 
+    if urls.len() != 1 {
+        return run_batch(host, &tool, request, urls, concurrency, output).await;
+    }
+    request.url = urls.into_iter().next().unwrap_or_default();
     match tool.execute(request).await {
         Ok(response) => match output {
             OutputFormat::Md => writeln_out(host, &format_md_with_frontmatter(&response)),
@@ -536,6 +579,62 @@ async fn run_fetch(
         },
         Err(e) => Err(fail(host, e)),
     }
+}
+
+/// Most concurrent requests for `fetch` with several URLs.
+const MAX_FETCH_CONCURRENCY: usize = 20;
+
+/// Fetch several URLs concurrently; print each result in input order as soon as it and
+/// those before it are done. Exit 1 when any failed.
+async fn run_batch(
+    host: &dyn CliHost,
+    tool: &Tool,
+    template: FetchRequest,
+    urls: Vec<String>,
+    concurrency: usize,
+    output: OutputFormat,
+) -> Result<(), Exit> {
+    use futures::stream::{self, StreamExt};
+    if urls.is_empty() {
+        return Err(fail(host, "no URLs to fetch"));
+    }
+    let mut results = stream::iter(urls)
+        .map(|url| {
+            let mut request = template.clone();
+            request.url = url.clone();
+            async move { (url, tool.execute(request).await) }
+        })
+        .buffered(concurrency.clamp(1, MAX_FETCH_CONCURRENCY));
+    let mut failed = 0usize;
+    while let Some((url, result)) = results.next().await {
+        let text = match (&result, output) {
+            (Ok(response), OutputFormat::Md) => format_md_with_frontmatter(response),
+            (Ok(response), OutputFormat::Json) => {
+                serde_json::to_string(response).unwrap_or_else(|e| {
+                    serde_json::json!({ "url": url, "error": e.to_string() }).to_string()
+                })
+            }
+            (Err(e), OutputFormat::Md) => {
+                format!(
+                    "---\nurl: {}\nerror: {}\n---\n",
+                    yaml_quote(&url),
+                    yaml_quote(&e.to_string())
+                )
+            }
+            (Err(e), OutputFormat::Json) => {
+                serde_json::json!({ "url": url, "error": e.to_string() }).to_string()
+            }
+        };
+        if let Err(e) = &result {
+            failed += 1;
+            host.write_stderr(&format!("Error: {url}: {e}\n"));
+        }
+        writeln_out(host, &text)?;
+    }
+    if failed > 0 {
+        return Err(Exit(1));
+    }
+    Ok(())
 }
 
 /// Sitemap use for the map subcommand
@@ -790,6 +889,10 @@ enum Commands {
         #[arg(long = "exclude-selector", value_name = "SELECTOR")]
         exclude_selectors: Vec<String>,
 
+        /// Extra request header `Name: value`, sent to the URL's origin only (repeatable)
+        #[arg(long = "header", short = 'H', value_name = "NAME: VALUE")]
+        headers: Vec<String>,
+
         /// Custom User-Agent
         #[arg(long)]
         user_agent: Option<String>,
@@ -804,8 +907,17 @@ enum Commands {
     },
     /// Fetch URL and output as markdown with metadata frontmatter
     Fetch {
-        /// URL to fetch
-        url: String,
+        /// URL(s) to fetch; several are fetched concurrently and printed in order
+        #[arg(required_unless_present = "urls_file", num_args = 1..)]
+        urls: Vec<String>,
+
+        /// File with one URL per line (blank lines and `#` comments skipped)
+        #[arg(long, value_name = "FILE")]
+        urls_file: Option<String>,
+
+        /// Concurrent requests when fetching several URLs (max 20)
+        #[arg(long, default_value_t = 5)]
+        concurrency: usize,
 
         /// Output format
         #[arg(long, short, default_value = "md")]
@@ -854,6 +966,10 @@ enum Commands {
         /// Drop HTML elements matching this CSS selector (repeatable)
         #[arg(long = "exclude-selector", value_name = "SELECTOR")]
         exclude_selectors: Vec<String>,
+
+        /// Extra request header `Name: value`, sent to the URL's origin only (repeatable)
+        #[arg(long = "header", short = 'H', value_name = "NAME: VALUE")]
+        headers: Vec<String>,
 
         #[command(flatten)]
         documents: DocumentArgs,

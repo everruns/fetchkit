@@ -902,9 +902,8 @@ fn validate_args(tool: &Tool, args: &Value) -> Result<(), ToolError> {
             "as_text" => tool.enable_text,
             "save_to_file" => tool.enable_save_to_file,
             "content_focus" | "if_none_match" | "if_modified_since" | "crawl" | "max_pages"
-            | "include_selectors" | "exclude_selectors" | "map" | "map_limit" | "map_search" => {
-                true
-            }
+            | "include_selectors" | "exclude_selectors" | "map" | "map_limit" | "map_search"
+            | "headers" => true,
             "render" => tool.enable_render_rakers,
             _ => false,
         };
@@ -929,6 +928,9 @@ fn validate_request(tool: &Tool, request: &FetchRequest) -> Result<(), ToolError
     crate::select::ContentSelection::from_request(request).map_err(|err| {
         map_fetch_error(tool.locale(), FetchError::InvalidSelector(err.to_string()))
     })?;
+    if let Some(custom) = &request.headers {
+        crate::headers::parse_headers(custom).map_err(|err| map_fetch_error(tool.locale(), err))?;
+    }
 
     Ok(())
 }
@@ -1019,6 +1021,15 @@ fn build_input_schema(
             }),
         );
     }
+    properties.insert(
+        "headers".to_string(),
+        json!({
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "maxProperties": crate::headers::MAX_HEADERS,
+            "description": "Extra request headers, e.g. {\"Accept-Language\": \"uk\", \"Authorization\": \"Bearer ...\"}. Sent to the URL's origin only, not across redirects to other sites. Host, Content-Length, hop-by-hop and proxy headers can't be set."
+        }),
+    );
     properties.insert(
         "content_focus".to_string(),
         json!({
@@ -1279,6 +1290,13 @@ fn build_help(tool: &Tool) -> String {
         "—",
         parameter_description(tool.locale(), "map_search"),
     ));
+    rows.push(table_row(
+        "headers",
+        "object",
+        "no",
+        "—",
+        parameter_description(tool.locale(), "headers"),
+    ));
     for name in ["include_selectors", "exclude_selectors"] {
         rows.push(table_row(
             name,
@@ -1412,6 +1430,7 @@ fn parameter_description(locale: &str, field: &str) -> &'static str {
         (true, "map_search") => "Для map: лише URL або назви з цим текстом",
         (true, "include_selectors") => "CSS-селектори елементів, які залишити (лише вони)",
         (true, "exclude_selectors") => "CSS-селектори елементів, які прибрати",
+        (true, "headers") => "Додаткові заголовки запиту, лише для джерела URL",
         (false, "url") => "HTTP/HTTPS URL, or a bare domain URL normalized to `https://`",
         (false, "method") => "`GET` or `HEAD`",
         (false, "as_markdown") => "Convert HTML to markdown",
@@ -1430,6 +1449,7 @@ fn parameter_description(locale: &str, field: &str) -> &'static str {
         (false, "map_search") => "With map: only URLs or titles containing this text",
         (false, "include_selectors") => "CSS selectors of the only elements to keep",
         (false, "exclude_selectors") => "CSS selectors of elements to drop",
+        (false, "headers") => "Extra request headers, sent to the URL's origin only",
         _ => "",
     }
 }
@@ -1453,6 +1473,7 @@ fn map_fetch_error(locale: &str, err: FetchError) -> ToolError {
         FetchError::SaverNotAvailable => user_error(locale, user_text(locale, "saver_missing")),
         FetchError::RenderNotAvailable => user_error(locale, user_text(locale, "render_missing")),
         FetchError::InvalidSelector(message) => user_error(locale, message),
+        FetchError::InvalidHeader(message) => user_error(locale, message),
     }
 }
 

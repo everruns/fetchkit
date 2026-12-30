@@ -271,6 +271,9 @@ where
     // Selectors are checked once, before any request.
     crate::select::ContentSelection::from_request(&template)
         .map_err(|e| FetchError::InvalidSelector(e.to_string()))?;
+    if let Some(custom) = &template.headers {
+        crate::headers::parse_headers(custom)?;
+    }
     let page_request = |url: &Url| {
         let mut req = template.clone();
         req.url = url.to_string();
