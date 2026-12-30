@@ -394,6 +394,31 @@ pub struct PageMetadata {
     /// Content extraction method used for the returned content.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extraction_method: Option<String>,
+
+    /// Site name from `og:site_name` or JSON-LD `publisher`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_name: Option<String>,
+
+    /// Preview image from `og:image` / `twitter:image` or JSON-LD `image`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+
+    /// Icon from `<link rel="icon">` (or `shortcut icon`, `apple-touch-icon`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favicon: Option<String>,
+
+    /// Keywords from `<meta name="keywords">` or JSON-LD `keywords`
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub keywords: Vec<String>,
+
+    /// Kind of page from `og:type` or the JSON-LD `@type` (e.g. `article`, `Product`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_type: Option<String>,
+
+    /// Structured data from `<script type="application/ld+json">` blocks (bounded)
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    #[schemars(with = "Vec<serde_json::Map<String, serde_json::Value>>")]
+    pub json_ld: Vec<serde_json::Value>,
 }
 
 impl PageMetadata {
@@ -410,6 +435,12 @@ impl PageMetadata {
             && self.agent_resources.is_empty()
             && self.headings.is_empty()
             && self.extraction_method.is_none()
+            && self.site_name.is_none()
+            && self.image.is_none()
+            && self.favicon.is_none()
+            && self.keywords.is_empty()
+            && self.page_type.is_none()
+            && self.json_ld.is_empty()
     }
 }
 
