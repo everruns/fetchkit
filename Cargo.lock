@@ -861,6 +861,7 @@ dependencies = [
  "bytes",
  "calamine",
  "ed25519-dalek",
+ "encoding_rs",
  "futures",
  "libc",
  "markkit",
