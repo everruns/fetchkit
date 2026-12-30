@@ -25,6 +25,7 @@
 // - clap errors are rendered to a string and routed through the host. Exit
 //   codes match `clap::Error::exit`: 0 for --help/--version, 2 for usage errors.
 
+mod crawl;
 pub mod mcp;
 
 use async_trait::async_trait;
@@ -88,6 +89,33 @@ pub trait CliHost: Send + Sync {
         None
     }
 
+    /// Read a whole file (`crawl --resume` journal). Hosts without files refuse.
+    fn read_file(&self, path: &str) -> io::Result<String> {
+        let _ = path;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "files are not available",
+        ))
+    }
+
+    /// Create or replace a file, creating its directories (`crawl --out`).
+    fn write_file(&self, path: &str, contents: &[u8]) -> io::Result<()> {
+        let _ = (path, contents);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "files are not available",
+        ))
+    }
+
+    /// Append to a file, creating it and its directories (`crawl --out` journal).
+    fn append_file(&self, path: &str, text: &str) -> io::Result<()> {
+        let _ = (path, text);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "files are not available",
+        ))
+    }
+
     /// Serve the tool over MCP. Hosts without a process stdio refuse.
     async fn serve_mcp(&self, tool: Tool) -> Result<(), String> {
         let _ = tool;
@@ -114,6 +142,28 @@ impl CliHost for NativeHost {
 
     fn env_var(&self, name: &str) -> Option<String> {
         std::env::var(name).ok()
+    }
+
+    fn read_file(&self, path: &str) -> io::Result<String> {
+        std::fs::read_to_string(path)
+    }
+
+    fn write_file(&self, path: &str, contents: &[u8]) -> io::Result<()> {
+        if let Some(parent) = std::path::Path::new(path).parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, contents)
+    }
+
+    fn append_file(&self, path: &str, text: &str) -> io::Result<()> {
+        if let Some(parent) = std::path::Path::new(path).parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        file.write_all(text.as_bytes())
     }
 
     async fn serve_mcp(&self, tool: Tool) -> Result<(), String> {
@@ -250,6 +300,67 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
                 ignore_robots,
             };
             run_map(host, flags, request, output).await
+        }
+        Some(Commands::Crawl {
+            url,
+            output,
+            out,
+            resume,
+            limit,
+            max_depth,
+            include_paths,
+            exclude_paths,
+            sitemap,
+            include_subdomains,
+            ignore_robots,
+            delay,
+            concurrency,
+            content_focus,
+            include_selectors,
+            exclude_selectors,
+            user_agent,
+            hardened,
+            allow_env_proxy,
+        }) => {
+            let flags = ToolFlags {
+                user_agent,
+                hardened,
+                allow_env_proxy,
+                bot_auth_key: None,
+                bot_auth_agent: None,
+                render_rakers: false,
+            };
+            let tool = build_tool(host, flags, &DocumentArgs::default())?;
+            let mut page = FetchRequest::new("").as_markdown();
+            page.content_focus = content_focus;
+            if !include_selectors.is_empty() {
+                page.include_selectors = Some(include_selectors);
+            }
+            if !exclude_selectors.is_empty() {
+                page.exclude_selectors = Some(exclude_selectors);
+            }
+            let delay = match delay {
+                Some(seconds) if !(0.0..=60.0).contains(&seconds) => {
+                    return Err(fail(host, "--delay must be 0 to 60 seconds"));
+                }
+                Some(seconds) => Some(std::time::Duration::from_secs_f64(seconds)),
+                None => None,
+            };
+            let request = fetchkit::site_crawl::SiteCrawlRequest {
+                url,
+                limit: Some(limit),
+                max_depth: Some(max_depth),
+                include_paths,
+                exclude_paths,
+                sitemap: sitemap.into(),
+                include_subdomains,
+                ignore_robots,
+                delay,
+                concurrency: Some(concurrency),
+                page,
+                resume: Vec::new(),
+            };
+            crawl::run_crawl(host, tool, request, output, out, resume).await
         }
         Some(Commands::Fetch {
             url,
@@ -601,6 +712,83 @@ enum Commands {
         /// Keep URLs that robots.txt disallows
         #[arg(long)]
         ignore_robots: bool,
+
+        /// Custom User-Agent
+        #[arg(long)]
+        user_agent: Option<String>,
+
+        /// Apply the hardened outbound policy profile
+        #[arg(long)]
+        hardened: bool,
+
+        /// Allow HTTP_PROXY/HTTPS_PROXY/NO_PROXY from the environment
+        #[arg(long)]
+        allow_env_proxy: bool,
+    },
+    /// Crawl a site: every page within its host, breadth first, to stdout or --out DIR
+    Crawl {
+        /// Start URL; its host bounds the crawl
+        url: String,
+
+        /// Stdout format without --out: md (documents with frontmatter) or json (lines)
+        #[arg(long, short, default_value = "md")]
+        output: OutputFormat,
+
+        /// Write each page to DIR/<host>/<path>.md and a resumable journal
+        #[arg(long, value_name = "DIR")]
+        out: Option<String>,
+
+        /// Continue the crawl journaled in --out
+        #[arg(long)]
+        resume: bool,
+
+        /// Maximum pages, including earlier runs (max 50000)
+        #[arg(long, default_value_t = fetchkit::site_crawl::DEFAULT_SITE_CRAWL_LIMIT)]
+        limit: usize,
+
+        /// Maximum link hops from the start page (max 64)
+        #[arg(long, default_value_t = fetchkit::site_crawl::DEFAULT_SITE_CRAWL_DEPTH)]
+        max_depth: usize,
+
+        /// Crawl only URLs whose path matches this regex (repeatable)
+        #[arg(long = "include-path", value_name = "REGEX")]
+        include_paths: Vec<String>,
+
+        /// Skip URLs whose path matches this regex (repeatable)
+        #[arg(long = "exclude-path", value_name = "REGEX")]
+        exclude_paths: Vec<String>,
+
+        /// Sitemap use: include, skip, or only (sitemap URLs, no link following)
+        #[arg(long, default_value = "include")]
+        sitemap: SitemapArg,
+
+        /// Also crawl subdomains of the start host
+        #[arg(long)]
+        include_subdomains: bool,
+
+        /// Fetch URLs robots.txt disallows and ignore its Crawl-delay
+        #[arg(long)]
+        ignore_robots: bool,
+
+        /// Least seconds between requests (robots.txt Crawl-delay applies too)
+        #[arg(long)]
+        delay: Option<f64>,
+
+        /// Concurrent requests (max 16)
+        #[arg(long, default_value_t = fetchkit::site_crawl::DEFAULT_SITE_CRAWL_CONCURRENCY)]
+        concurrency: usize,
+
+        /// Extraction focus: full, main, readable, or agent (default)
+        #[arg(long)]
+        content_focus: Option<String>,
+
+        /// Keep only HTML elements matching this CSS selector (repeatable)
+        #[arg(long = "include-selector", value_name = "SELECTOR")]
+        include_selectors: Vec<String>,
+
+        /// Drop HTML elements matching this CSS selector (repeatable)
+        #[arg(long = "exclude-selector", value_name = "SELECTOR")]
+        exclude_selectors: Vec<String>,
 
         /// Custom User-Agent
         #[arg(long)]

@@ -1999,13 +1999,17 @@ pub fn strip_boilerplate(html: &str) -> String {
     // Strategy: if <main> or <article> exists, extract just that content.
     // Otherwise, strip known boilerplate elements.
 
-    // Check if there's a <main> or <article> to focus on
+    let stripped = strip_boilerplate_elements(html);
+    // Check if there's a <main> or <article> to focus on, and that it holds the
+    // page's text rather than one of many posts or cards.
     if let Some(focused) = extract_main_content(html) {
-        return focused;
+        if holds_enough_text(&focused, &stripped) {
+            return focused;
+        }
     }
 
     // Fallback: strip boilerplate elements
-    strip_boilerplate_elements(html)
+    stripped
 }
 
 /// Extract the densest article-like content block for AI-agent consumption.
@@ -2019,8 +2023,26 @@ pub fn extract_readable_content(html: &str) -> Option<String> {
     let best = collect_best_readable_candidate(html)
         .filter(|candidate| candidate.word_count >= 20)
         .filter(|candidate| candidate.score >= 100)?;
+    let picked = strip_boilerplate_elements(&best.html);
+    // A block holding a small share of the page's non-boilerplate text is a
+    // wrong pick (one card, one post, a teaser): let callers fall back.
+    if !holds_enough_text(&picked, &strip_boilerplate_elements(html)) {
+        return None;
+    }
+    Some(picked)
+}
 
-    Some(strip_boilerplate_elements(&best.html))
+/// Share of a page's text a focused region must keep to be trusted (WCXB tuning).
+const MIN_FOCUS_TEXT_SHARE: f64 = 0.25;
+
+/// Words outside tags (input already has raw-text elements stripped).
+fn text_words(html: &str) -> usize {
+    crate::html_syntax::count_text_words(html.as_bytes(), usize::MAX)
+}
+
+fn holds_enough_text(region: &str, whole: &str) -> bool {
+    let whole = text_words(whole);
+    whole == 0 || text_words(region) as f64 >= whole as f64 * MIN_FOCUS_TEXT_SHARE
 }
 
 const MAX_READABLE_CANDIDATES: usize = 64;
@@ -3687,5 +3709,92 @@ mod tests {
         assert!(md.contains('\u{201D}'), "Got: {}", md);
         assert!(md.contains('\u{2018}'), "Got: {}", md);
         assert!(md.contains('\u{2019}'), "Got: {}", md);
+    }
+
+    fn para(word: &str, n: usize) -> String {
+        format!("<p>{}</p>", vec![word; n].join(" "))
+    }
+
+    #[test]
+    fn test_readable_rejects_block_with_small_share_of_page() {
+        // One card article wins on score, but the page text lives elsewhere.
+        let html = format!(
+            "<body><article class=\"post\">{}</article><div>{}{}{}</div></body>",
+            para("card", 40),
+            para("story", 80),
+            para("story", 80),
+            para("story", 80)
+        );
+        assert!(extract_readable_content(&html).is_none());
+        let main = strip_boilerplate(&html);
+        assert!(main.contains("story"), "main must keep page text: {main}");
+    }
+
+    #[test]
+    fn test_readable_keeps_block_holding_most_text() {
+        let html = format!(
+            "<body><nav>{}</nav><article>{}{}</article></body>",
+            para("menu", 10),
+            para("story", 80),
+            para("story", 80)
+        );
+        let out = extract_readable_content(&html).expect("article picked");
+        assert!(out.contains("story") && !out.contains("menu"));
+    }
+
+    #[test]
+    fn test_main_falls_back_when_main_tag_is_tiny() {
+        let html = format!(
+            "<body><main>{}</main><div class=\"posts\">{}</div></body>",
+            para("teaser", 5),
+            para("thread", 200)
+        );
+        let out = strip_boilerplate(&html);
+        assert!(out.contains("thread"), "Got: {out}");
+    }
+
+    #[test]
+    fn test_substantial_noscript_kept_short_notice_dropped() {
+        let html = format!(
+            "<body><noscript>Please enable JavaScript</noscript><div id=\"app\"></div>\
+             <noscript data-path=\"/t/1\"><div>{}</div></noscript></body>",
+            para("reply", 60)
+        );
+        let text = html_to_text(&html);
+        assert!(text.contains("reply"), "Got: {text}");
+        assert!(!text.contains("enable JavaScript"), "Got: {text}");
+    }
+
+    #[test]
+    fn test_nested_and_repeated_noscript_is_linear() {
+        // TM-DOS: deep nesting / many unclosed opens must not recurse or go quadratic.
+        let body = para("word", 60);
+        let nested = format!(
+            "{}<div>{body}</div>{}",
+            "<noscript>".repeat(50_000),
+            "</noscript>".repeat(50_000)
+        );
+        let start = std::time::Instant::now();
+        let text = html_to_text(&nested);
+        assert!(text.contains("word"));
+        let open_only = format!("<div>{body}</div>{}", "<noscript>".repeat(100_000));
+        let _ = html_to_markdown(&open_only);
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn test_noscript_scripts_still_stripped_and_unclosed_is_bounded() {
+        let html = format!(
+            "<body><noscript><div>{}<script>alert('<x>')</script></div></noscript>",
+            para("reply", 60)
+        );
+        let text = html_to_text(&html);
+        assert!(
+            text.contains("reply") && !text.contains("alert"),
+            "Got: {text}"
+        );
+        // Unclosed noscript with a short body must not panic or leak.
+        let text = html_to_text("<p>a</p><noscript><img src=x>");
+        assert!(text.contains('a'));
     }
 }

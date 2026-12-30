@@ -237,6 +237,7 @@ expected outbound path.
 | TM-INPUT-008 | Symlink-based path traversal in LocalFileSaver | Medium | Save-time parent-directory walk rejects symlinks and re-checks canonical path under base_dir | MITIGATED |
 | TM-INPUT-009 | LocalFileSaver without base_dir allows arbitrary writes | Medium | Documented limitation; callers should always set base_dir in untrusted contexts | **ACCEPTED** |
 | TM-INPUT-010 | Invalid save destination triggers unnecessary network/body download | Low | Schema rejects blank strings; runtime calls `FileSaver::validate_path` before transport | MITIGATED |
+| TM-INPUT-011 | Crawled URLs choose file names under `crawl --out` (`../`, encoded slashes, dot files, huge paths) | Medium | Each segment percent-decoded then reduced to `[A-Za-z0-9._-]`, leading dots stripped, empty/`.`/`..` dropped, 80 chars per segment, 16 segments; query hashed. Symlinks the operator placed inside DIR are followed (operator-owned directory) | MITIGATED |
 
 ### Mitigation Details
 
@@ -310,6 +311,7 @@ to protect against changes between validation and write.
 | TM-DOS-013 | Memory growth or request amplification from agent-resource probes | Low | Probes are cached per origin in a bounded cache (256 origins, expired then oldest evicted) owned by one `Tool`; one probe round per origin per TTL instead of ten HEADs per page. Regression: `probe_cache::tests::cache_is_bounded_and_evicts_oldest` | MITIGATED |
 | TM-DOS-011 | CPU exhaustion through include/exclude selectors on hostile nesting | Low | One streaming pass; selector count/length/compound caps; combinators consider at most 256 ancestors (O(page x 256 x compounds)). Regression: `select::tests::hostile_nesting_stays_linear` | MITIGATED |
 | TM-DOS-012 | Huge or hostile sitemaps, robots.txt and path regexes in `map` | Medium | 20 sitemap files, 10 MiB each (gzip capped after decompression), 50,000 URLs read, 512 KiB robots.txt with 2,048 rules, wildcard matching without exponential backtracking, regexes size-limited on the linear-time `regex` crate | MITIGATED |
+| TM-DOS-013 | Site crawl volume: endless link graphs, huge sitemaps, throttling sites | Medium | Page limit (max 50,000), depth (max 64), 100,000 known URLs, 1,000 links per page, concurrency max 16, delay and Crawl-delay honoured, Retry-After pause capped at 60 s with one retry | MITIGATED |
 
 ### Mitigation Details
 
@@ -452,8 +454,12 @@ hand-written scanners depend on:
   (`<!...>`, `<?...>`, `</ ...>`) and doctypes end at the first `>`; all are dropped
 - `script`, `style`, `iframe`, `noembed`, `noframes` are raw text up to the
   matching close tag and dropped; an unclosed one runs to end of input.
-  `noscript` stays markup, as in a browser with scripting off (fetchkit runs no
-  scripts; Discourse serves whole threads inside it)
+  `noscript` is markup, as in a browser with scripting off (fetchkit runs no
+  scripts): one with block markup and at least 50 words (a server-rendered
+  page, e.g. Discourse) is unwrapped and tokenized like the rest; shorter ones
+  are dropped whole. Nested opens inside a kept body are dropped as bare tags
+  and the close search is cached, so hostile nesting stays linear (regression:
+  `test_nested_and_repeated_noscript_is_linear`)
 - `title`, `textarea`, `xmp`, `plaintext` text and any `<` not followed by a
   letter (`x<3`, `a < b`) are escaped, so they stay text
 - quoted attribute values may hold `>`/`<` (`x-show="n > 0"`); such tags are

@@ -238,7 +238,7 @@ impl Scope {
     }
 }
 
-fn host_of(url: &Url) -> Option<String> {
+pub(crate) fn host_of(url: &Url) -> Option<String> {
     url.host_str()
         .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
 }
@@ -255,7 +255,7 @@ pub(crate) fn is_page_like(url: &Url) -> bool {
 }
 
 /// Key under which two spellings of one URL are the same: no fragment, no trailing slash.
-pub(crate) fn url_key(url: &Url) -> String {
+pub fn url_key(url: &Url) -> String {
     let mut url = url.clone();
     url.set_fragment(None);
     let mut key = url.to_string();
@@ -628,6 +628,33 @@ pub(crate) async fn map_fetch_response(
         map: Some(result),
         ..Default::default()
     })
+}
+
+/// Page URLs of the site's sitemaps (robots.txt `Sitemap:` lines, else `/sitemap.xml`)
+/// within `scope`, at most `limit`, with the sitemap files read and warnings.
+pub(crate) async fn sitemap_urls(
+    seed: &Url,
+    listed: Vec<String>,
+    options: &FetchOptions,
+    scope: &Scope,
+    limit: usize,
+) -> (Vec<Url>, MapResult) {
+    let mut collector = Collector {
+        scope,
+        limit,
+        seen: HashSet::new(),
+        links: Vec::new(),
+        scanned: 0,
+        truncated: false,
+    };
+    let mut result = MapResult::default();
+    read_sitemaps(seed, listed, options, &mut collector, &mut result).await;
+    let urls = collector
+        .links
+        .iter()
+        .filter_map(|link| Url::parse(&link.url).ok())
+        .collect();
+    (urls, result)
 }
 
 async fn read_sitemaps(

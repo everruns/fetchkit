@@ -3,79 +3,79 @@
  "commit": "c039d5ee9f5a3a984a0e167e63aacd04e76e78a9",
  "modes": {
   "full": {
-   "f1": 0.4849,
-   "precision": 0.3872,
-   "recall": 0.9485,
-   "with_recall": 0.8075,
-   "boilerplate_exclusion": 0.1572,
-   "lost_half": 3,
+   "f1": 0.5011,
+   "precision": 0.3881,
+   "recall": 0.9766,
+   "with_recall": 0.8278,
+   "boilerplate_exclusion": 0.1319,
+   "lost_half": 1,
    "f1_by_type": {
-    "article": 0.659,
+    "article": 0.6336,
     "collection": 0.351,
     "documentation": 0.7255,
-    "forum": 0.353,
+    "forum": 0.4914,
     "listing": 0.5321,
     "product": 0.2796,
     "service": 0.4944
    }
   },
   "main": {
-   "f1": 0.6308,
-   "precision": 0.5692,
-   "recall": 0.887,
-   "with_recall": 0.7394,
-   "boilerplate_exclusion": 0.6511,
-   "lost_half": 8,
+   "f1": 0.644,
+   "precision": 0.5383,
+   "recall": 0.9613,
+   "with_recall": 0.8046,
+   "boilerplate_exclusion": 0.604,
+   "lost_half": 2,
    "f1_by_type": {
-    "article": 0.8143,
-    "collection": 0.4368,
+    "article": 0.7982,
+    "collection": 0.4647,
     "documentation": 0.8122,
-    "forum": 0.5379,
+    "forum": 0.6025,
     "listing": 0.6226,
-    "product": 0.4174,
+    "product": 0.4337,
     "service": 0.774
    }
   },
   "readable": {
-   "f1": 0.634,
-   "precision": 0.5689,
-   "recall": 0.9014,
-   "with_recall": 0.737,
-   "boilerplate_exclusion": 0.7284,
-   "lost_half": 6,
+   "f1": 0.6619,
+   "precision": 0.5591,
+   "recall": 0.955,
+   "with_recall": 0.7836,
+   "boilerplate_exclusion": 0.6873,
+   "lost_half": 2,
    "f1_by_type": {
-    "article": 0.7661,
+    "article": 0.8084,
     "collection": 0.4935,
     "documentation": 0.819,
     "forum": 0.6641,
     "listing": 0.6408,
-    "product": 0.4227,
-    "service": 0.6321
+    "product": 0.4414,
+    "service": 0.7662
    }
   },
   "agent": {
-   "f1": 0.634,
-   "precision": 0.5689,
-   "recall": 0.9014,
-   "with_recall": 0.737,
-   "boilerplate_exclusion": 0.7284,
-   "lost_half": 6,
+   "f1": 0.6619,
+   "precision": 0.5591,
+   "recall": 0.955,
+   "with_recall": 0.7836,
+   "boilerplate_exclusion": 0.6873,
+   "lost_half": 2,
    "f1_by_type": {
-    "article": 0.7661,
+    "article": 0.8084,
     "collection": 0.4935,
     "documentation": 0.819,
     "forum": 0.6641,
     "listing": 0.6408,
-    "product": 0.4227,
-    "service": 0.6321
+    "product": 0.4414,
+    "service": 0.7662
    }
   }
  },
  "throughput": {
-  "convert_mb_per_s": 75.06,
-  "convert_ms_per_page": 4.48,
+  "convert_mb_per_s": 73.38,
+  "convert_ms_per_page": 4.58,
   "cpus": 4,
   "e2e_concurrency": 16,
-  "e2e_pages_per_s": 164.65
+  "e2e_pages_per_s": 83.09
  }
 }

@@ -7,7 +7,7 @@ AI-friendly web content fetching tool designed for LLM consumption. Rust library
 - **HTTP fetching** - GET and HEAD methods with streaming support
 - **Pluggable fetchers** - URL-aware dispatch to specialized handlers for repos, docs, feeds, videos, papers, and more
 - **HTML-to-Markdown** - Built-in conversion optimized for LLMs, with fetched relative links/images resolved to absolute URLs
-- **Agent content focus** - Optional low-noise extraction mode for AI agents
+- **Agent content focus** - Low-noise extraction for AI agents, the default for Markdown and text output
 - **Crawl discovery** - Optional bounded same-origin page discovery for AI agents
 - **HTML-to-Text** - Plain text extraction with clean formatting
 - **Content processors** - Post-download extraction for text PDFs and Office documents, with an extensible registry
@@ -156,6 +156,11 @@ fetchkit fetch https://example.com --include-selector article --exclude-selector
 fetchkit map https://docs.example.com --limit 200 --include-path '^/guides/' --search install
 fetchkit map https://docs.example.com --sitemap only -o json
 
+# Crawl a whole site into Markdown files (resumable), politely
+fetchkit crawl https://docs.example.com --out ./site --limit 500 --include-path '^/guides/'
+fetchkit crawl https://docs.example.com --out ./site --limit 1000 --resume
+fetchkit crawl https://docs.example.com --limit 20 -o json   # JSON lines on stdout
+
 # Optional JS/DOM rendering for simple SPAs/docs (requires render-rakers feature)
 fetchkit fetch https://example.com/app --render-rakers
 
@@ -172,7 +177,7 @@ status_code: 200
 source_content_type: text/html; charset=UTF-8
 source_size: 1256
 quality_score: 1.00
-extraction_method: "full"
+extraction_method: "agent_main"
 ---
 # Example Domain
 
@@ -318,7 +323,7 @@ response = tool.fetch("https://example.com")
 | `as_markdown` | bool? | Convert HTML to markdown |
 | `as_text` | bool? | Convert HTML to plain text |
 | `save_to_file` | string? | Non-blank destination path; validated by `FileSaver` before fetching |
-| `content_focus` | string? | `"full"`/unset returns everything; `"main"` strips semantic boilerplate; `"readable"` selects article-like content; `"agent"` selects the best low-noise strategy for AI agents |
+| `content_focus` | string? | `"agent"` (default for Markdown/text) selects the best low-noise strategy for AI agents; `"full"` returns everything (default for raw HTML); `"main"` strips semantic boilerplate; `"readable"` selects article-like content |
 | `crawl` | bool? | Fetch the seed URL, then discover and fetch bounded same-origin pages |
 | `max_pages` | int? | Maximum crawl pages, including the seed; default 5, max 20 |
 | `if_none_match` | string? | ETag for conditional `If-None-Match` |

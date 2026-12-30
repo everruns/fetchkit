@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Markdown and text output now default to `agent` content focus instead of `full` (library, CLI, MCP tool, Python). Pages lose navigation, footers and other boilerplate unless you pass `content_focus: "full"` / `--content-focus full`. Raw HTML output still defaults to `full`. On the WCXB slice, agent scores F1 0.656 against 0.497 for full.
+
 ### Testing
 
 - Offline extraction-quality benchmark on 70 pinned WCXB pages (`scripts/bench/wcxb.py`, `wcxb_bench` example): word F1, boilerplate and lost-content counts per focus mode, plus conversion and end-to-end throughput. CI gates quality against the committed baseline.
@@ -19,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `fetchkit crawl <url>` (and `fetchkit::site_crawl`, `Tool::crawl_site`) crawls a whole site breadth first within its host, honouring robots.txt, Crawl-delay and Retry-After, with limits, depth, path regexes, sitemaps and concurrency. `--out DIR` writes one Markdown file per page plus a journal, and `--resume` continues an interrupted crawl.
 - `fetchkit map <url>` (and `map: true` in the tool, `Tool::map`, `fetchkit::map`) lists a site's URLs from robots.txt sitemaps (indexes and gzip included), `/llms.txt` and the start page's links, honouring robots.txt, with path regexes, search and limits.
 - Code fences pick up the language from more highlighters (GitHub, Sphinx/Pygments, MediaWiki, SyntaxHighlighter, Pandoc, `data-lang`) and from wrapper elements.
 - `main`, `readable` and `agent` focus drop link-row menus and copyright lines left at the top and bottom of the Markdown.
@@ -29,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `main`, `readable` and `agent` focus no longer return one card, post or teaser when the page's text lives elsewhere: a picked block holding under a quarter of the page's non-boilerplate words falls back to the wider page. Server-rendered forum bodies inside `<noscript>` (Discourse) are kept instead of dropped. On the 70-page WCXB slice, agent F1 0.628 to 0.656 and pages losing over half their content 6 to 2 (full: 3 to 1).
 - HTML attribute values holding `>` (`x-show="items.length > 0"`, `onclick="if(a>b)..."`, `title="a>b"`) no longer leak attribute text into Markdown and text output.
 - Text with a bare `<` (`x<3`, `a < b`) is kept instead of being dropped up to the next `>`; `<title>` and `<textarea>` text containing `<` survives too.
 - Comments closed with `--!>`, bogus comments (`<! ... >`, `<? ... >`) and tags cut off at end of input are handled like browsers; a `--!>` comment no longer hides the rest of the page.

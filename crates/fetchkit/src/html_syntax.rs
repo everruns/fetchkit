@@ -15,8 +15,9 @@
 use std::borrow::Cow;
 
 /// Raw-text elements whose content is dropped: no tags inside, ends only at the matching
-/// close tag. `noscript` is not here: fetchkit runs no scripts, so like a browser with
-/// scripting off its content is markup (Discourse serves whole threads inside it).
+/// close tag. `noscript` is handled apart: fetchkit runs no scripts, so like a browser
+/// with scripting off its content is markup. A substantial body (Discourse serves whole
+/// threads inside it) is unwrapped; a short notice or tracking pixel goes whole.
 const DROPPED_RAW_TEXT: [&str; 5] = ["script", "style", "iframe", "noembed", "noframes"];
 
 /// Elements whose content is literal text (RCDATA, and legacy `xmp`), kept with `<`/`>` escaped.
@@ -226,6 +227,12 @@ struct Rewriter<'a> {
     src: &'a str,
     out: Option<String>,
     copied: usize,
+    /// Next `</noscript` close at or after the last search, cached so many unclosed
+    /// opens stay linear (`None` = not searched, `Some(None)` = none left).
+    noscript_close: Option<Option<usize>>,
+    /// End of an unwrapped `<noscript>` body: opens nested in it are dropped as bare
+    /// tags, so each body is judged once.
+    kept_until: usize,
 }
 
 impl<'a> Rewriter<'a> {
@@ -269,6 +276,8 @@ pub(crate) fn canonicalize(html: &str) -> Cow<'_, str> {
         src: html,
         out: None,
         copied: 0,
+        noscript_close: None,
+        kept_until: 0,
     };
     let mut i = 0;
     while let Some(off) = b
@@ -338,6 +347,10 @@ fn start_tag(html: &str, lt: usize, w: &mut Rewriter<'_>) -> usize {
         || inner.contains(['<', '>'])
         || attrs.iter().any(|(n, _)| n.contains(['"', '\'']));
 
+    if name.eq_ignore_ascii_case("noscript") {
+        return noscript(html, lt, tag_end, w);
+    }
+
     if let Some(raw) = DROPPED_RAW_TEXT
         .iter()
         .find(|n| name.eq_ignore_ascii_case(n))
@@ -399,6 +412,78 @@ fn start_tag(html: &str, lt: usize, w: &mut Rewriter<'_>) -> usize {
     tag_end
 }
 
+/// Words of text a `<noscript>` must hold, in block markup, to count as page content.
+const MIN_NOSCRIPT_CONTENT_WORDS: usize = 50;
+
+/// `<noscript>` open tag spanning `lt..tag_end`: unwrap a substantial body, drop the rest.
+fn noscript(html: &str, lt: usize, tag_end: usize, w: &mut Rewriter<'_>) -> usize {
+    let b = html.as_bytes();
+    if lt < w.kept_until {
+        // Nested in a body already kept: drop the bare tag.
+        w.replace(lt, tag_end, |_| {});
+        return tag_end;
+    }
+    let close = match w.noscript_close {
+        Some(Some(p)) if p >= tag_end => Some(p),
+        Some(None) => None,
+        _ => {
+            let found = close_tag_start(b, tag_end, "noscript");
+            w.noscript_close = Some(found);
+            found
+        }
+    };
+    let body_end = close.unwrap_or(html.len());
+    if is_substantial_noscript(&html[tag_end..body_end]) {
+        w.kept_until = body_end;
+        w.replace(lt, tag_end, |_| {});
+        return tag_end;
+    }
+    let end = close.map_or(html.len(), |p| close_tag_end(html, p));
+    w.replace(lt, end, |_| {});
+    end
+}
+
+/// Cheap, non-recursive test: block markup plus enough words outside tags.
+fn is_substantial_noscript(inner: &str) -> bool {
+    let b = inner.as_bytes();
+    let has_blocks = ["p", "div", "article", "h1", "h2", "h3", "li", "table"]
+        .iter()
+        .any(|tag| {
+            let mut i = 0;
+            while let Some(p) = find_ascii(b, i, b"<") {
+                if starts_with_tag_name(&b[p + 1..], tag) {
+                    return true;
+                }
+                i = p + 1;
+            }
+            false
+        });
+    has_blocks && count_text_words(b, MIN_NOSCRIPT_CONTENT_WORDS) >= MIN_NOSCRIPT_CONTENT_WORDS
+}
+
+/// Whitespace-separated words outside `<...>` tags, stopping at `cap`.
+pub(crate) fn count_text_words(bytes: &[u8], cap: usize) -> usize {
+    let (mut words, mut in_tag, mut in_word) = (0usize, false, false);
+    for &b in bytes {
+        match b {
+            b'<' => (in_tag, in_word) = (true, false),
+            b'>' => in_tag = false,
+            _ if in_tag => {}
+            _ if b.is_ascii_whitespace() => in_word = false,
+            _ => {
+                if !in_word {
+                    words += 1;
+                    if words >= cap {
+                        return words;
+                    }
+                }
+                in_word = true;
+            }
+        }
+    }
+    words
+}
+
 /// Handle an end tag at `lt` (`</` + letter); returns the index to continue from.
 fn end_tag(html: &str, lt: usize, w: &mut Rewriter<'_>) -> usize {
     let b = html.as_bytes();
@@ -409,7 +494,8 @@ fn end_tag(html: &str, lt: usize, w: &mut Rewriter<'_>) -> usize {
         return html.len();
     };
     let tag_end = scan.gt + 1;
-    if name.contains('<') {
+    if name.contains('<') || name.eq_ignore_ascii_case("noscript") {
+        // `</noscript>` closes an unwrapped body or nothing: either way it renders nothing.
         w.replace(lt, tag_end, |_| {});
     } else if name_end != scan.gt {
         // End tags carry no attributes; drop whatever follows the name.
@@ -521,13 +607,12 @@ mod tests {
     }
 
     #[test]
-    fn noscript_stays_markup() {
+    fn substantial_noscript_is_unwrapped_short_one_dropped() {
         // Scripting is off in fetchkit: Discourse serves whole threads inside noscript.
-        let s = "<noscript><div role=\"main\"><p>a < b</p></div></noscript>";
-        assert_eq!(
-            canon(s),
-            "<noscript><div role=\"main\"><p>a &lt; b</p></div></noscript>"
-        );
+        let words = "word ".repeat(60);
+        let s = format!("a<noscript>Enable JS</noscript><noscript><p>{words}x < y</p></noscript>b");
+        assert_eq!(canon(&s), format!("a<p>{words}x &lt; y</p>b"));
+        assert_eq!(canon("a<noscript><img src=x>"), "a");
     }
 
     #[test]
