@@ -1314,6 +1314,18 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
                                 }
                             }
                         }
+                        let rel_lower = rel.to_ascii_lowercase();
+                        if meta.favicon.is_none()
+                            && rel_lower
+                                .split_ascii_whitespace()
+                                .any(|value| value == "icon" || value == "apple-touch-icon")
+                        {
+                            if let Some(href) = extract_attribute(&tag, "href") {
+                                if !href.is_empty() {
+                                    meta.favicon = Some(href);
+                                }
+                            }
+                        }
                         if is_agent_link_relation(&rel) {
                             if let Some(href) = extract_attribute(&tag, "href") {
                                 if !href.is_empty() && meta.agent_resources.len() < 20 {
@@ -1373,6 +1385,7 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
         }
     }
 
+    apply_json_ld(&mut meta, extract_json_ld(html));
     meta
 }
 
@@ -1554,6 +1567,15 @@ fn extract_meta_tag(tag: &str, meta: &mut PageMetadata) {
                 "author" if meta.author.is_none() => {
                     meta.author = Some(content.clone());
                 }
+                "keywords" if meta.keywords.is_empty() => {
+                    meta.keywords = split_keywords(&content);
+                }
+                "twitter:image" | "twitter:image:src" if meta.image.is_none() => {
+                    meta.image = Some(content.clone());
+                }
+                "twitter:title" if meta.title.is_none() => {
+                    meta.title = Some(content.clone());
+                }
                 _ => {}
             }
         }
@@ -1574,10 +1596,192 @@ fn extract_meta_tag(tag: &str, meta: &mut PageMetadata) {
                 "article:modified_time" if meta.modified_date.is_none() => {
                     meta.modified_date = Some(content);
                 }
+                "og:site_name" if meta.site_name.is_none() => {
+                    meta.site_name = Some(content);
+                }
+                "og:image" | "og:image:url" | "og:image:secure_url" if meta.image.is_none() => {
+                    meta.image = Some(content);
+                }
+                "og:type" if meta.page_type.is_none() => {
+                    meta.page_type = Some(content);
+                }
                 _ => {}
             }
         }
     }
+}
+
+/// Comma-separated keywords, trimmed, without empties or repeats.
+fn split_keywords(value: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for keyword in value.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+        if out.len() < MAX_KEYWORDS && !out.iter().any(|k| k.eq_ignore_ascii_case(keyword)) {
+            out.push(keyword.to_string());
+        }
+    }
+    out
+}
+
+const MAX_KEYWORDS: usize = 32;
+/// JSON-LD blocks read per page, and the largest one parsed.
+// THREAT[TM-DOS-006]: JSON-LD parsing bounded by block count and size; serde_json caps nesting.
+const MAX_JSON_LD_BLOCKS: usize = 8;
+const MAX_JSON_LD_BYTES: usize = 64 * 1024;
+/// Serialized JSON-LD returned per page.
+const MAX_JSON_LD_KEPT_BYTES: usize = 16 * 1024;
+
+/// Parsed `<script type="application/ld+json">` blocks. Invalid JSON is skipped.
+pub(crate) fn extract_json_ld(html: &str) -> Vec<serde_json::Value> {
+    let lower = html.to_ascii_lowercase();
+    let mut blocks = Vec::new();
+    let mut from = 0;
+    while blocks.len() < MAX_JSON_LD_BLOCKS {
+        let Some(start) = lower[from..].find("<script").map(|i| from + i) else {
+            break;
+        };
+        let Some(tag_end) = lower[start..].find('>').map(|i| start + i) else {
+            break;
+        };
+        let Some(close) = lower[tag_end..].find("</script").map(|i| tag_end + i) else {
+            break;
+        };
+        from = close;
+        let is_json_ld = extract_attribute(&html[start..tag_end], "type")
+            .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/ld+json"));
+        let body = html[tag_end + 1..close].trim();
+        if !is_json_ld || body.is_empty() || body.len() > MAX_JSON_LD_BYTES {
+            continue;
+        }
+        // Some sites wrap the block in an HTML comment or CDATA.
+        let body = body
+            .trim_start_matches("<!--")
+            .trim_end_matches("-->")
+            .trim_start_matches("//<![CDATA[")
+            .trim_end_matches("//]]>")
+            .trim();
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+            if value.is_object() || value.is_array() {
+                blocks.push(value);
+            }
+        }
+    }
+    blocks
+}
+
+/// Fill the fields the HTML left empty from the page's main JSON-LD item, and keep the blocks.
+fn apply_json_ld(meta: &mut PageMetadata, blocks: Vec<serde_json::Value>) {
+    use serde_json::Value;
+
+    fn items(value: &Value, out: &mut Vec<Value>) {
+        match value {
+            Value::Array(values) => values.iter().for_each(|v| items(v, out)),
+            Value::Object(map) => {
+                if let Some(graph) = map.get("@graph") {
+                    items(graph, out);
+                }
+                if map.contains_key("@type") {
+                    out.push(value.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    fn types(item: &Value) -> Vec<&str> {
+        match item.get("@type") {
+            Some(Value::String(t)) => vec![t.as_str()],
+            Some(Value::Array(ts)) => ts.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        }
+    }
+    /// A string, or the `name`/`url` of an object, or the first of an array.
+    fn text(value: Option<&Value>, key: &str) -> Option<String> {
+        match value? {
+            Value::String(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
+            Value::Array(values) => values.iter().find_map(|v| text(Some(v), key)),
+            Value::Object(map) => text(map.get(key), key),
+            _ => None,
+        }
+    }
+
+    if blocks.is_empty() {
+        return;
+    }
+    let mut all = Vec::new();
+    blocks.iter().for_each(|b| items(b, &mut all));
+    // Site-wide items describe the site, not this page.
+    const SITE_TYPES: [&str; 6] = [
+        "WebSite",
+        "Organization",
+        "BreadcrumbList",
+        "SiteNavigationElement",
+        "SearchAction",
+        "ImageObject",
+    ];
+    let main = all
+        .iter()
+        .find(|item| !types(item).iter().any(|t| SITE_TYPES.contains(t)))
+        .or_else(|| all.first());
+
+    if let Some(item) = main {
+        let get = |key: &str| item.get(key);
+        if meta.title.is_none() {
+            meta.title = text(get("headline"), "name").or_else(|| text(get("name"), "name"));
+        }
+        if meta.description.is_none() {
+            meta.description = text(get("description"), "name");
+        }
+        if meta.author.is_none() {
+            meta.author = text(get("author"), "name");
+        }
+        if meta.published_date.is_none() {
+            meta.published_date = text(get("datePublished"), "name");
+        }
+        if meta.modified_date.is_none() {
+            meta.modified_date = text(get("dateModified"), "name");
+        }
+        if meta.image.is_none() {
+            meta.image = text(get("image"), "url");
+        }
+        if meta.site_name.is_none() {
+            meta.site_name = text(get("publisher"), "name");
+        }
+        if meta.keywords.is_empty() {
+            meta.keywords = match get("keywords") {
+                Some(Value::Array(values)) => split_keywords(
+                    &values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(","),
+                ),
+                Some(Value::String(s)) => split_keywords(s),
+                _ => Vec::new(),
+            };
+        }
+        if meta.page_type.is_none() {
+            meta.page_type = types(item).first().map(|t| t.to_string());
+        }
+    }
+    if meta.site_name.is_none() {
+        meta.site_name = all
+            .iter()
+            .find(|item| types(item).contains(&"WebSite"))
+            .and_then(|item| text(item.get("name"), "name"));
+    }
+    // Fields above come from every block; the blocks themselves are kept within a budget,
+    // so one large catalogue doesn't flood the response.
+    let mut budget = MAX_JSON_LD_KEPT_BYTES;
+    meta.json_ld = blocks
+        .into_iter()
+        .filter(|block| {
+            let size = block.to_string().len();
+            let keep = size <= budget;
+            if keep {
+                budget -= size;
+            }
+            keep
+        })
+        .collect();
 }
 
 /// Strip boilerplate elements from HTML, keeping only main content.
@@ -2343,6 +2547,74 @@ mod tests {
         assert!(crate::entities::NAMED.windows(2).all(|w| w[0].0 < w[1].0));
         assert!(crate::entities::LEGACY.windows(2).all(|w| w[0].0 < w[1].0));
         assert_eq!(crate::entities::NAMED.len(), 2125);
+    }
+
+    #[test]
+    fn json_ld_fills_missing_fields() {
+        let html = r#"<html><head>
+            <script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+              {"@type":"WebSite","name":"Example Site"},
+              {"@type":["NewsArticle"],"headline":"Big News","author":[{"@type":"Person","name":"Ada"}],
+               "datePublished":"2026-12-01","image":{"@type":"ImageObject","url":"https://e.com/a.png"},
+               "keywords":["rust","web"],"publisher":{"@type":"Organization","name":"Example Press"}}]}
+            </script></head><body><p>x</p></body></html>"#;
+        let meta = extract_metadata(html);
+        assert_eq!(meta.title.as_deref(), Some("Big News"));
+        assert_eq!(meta.author.as_deref(), Some("Ada"));
+        assert_eq!(meta.published_date.as_deref(), Some("2026-12-01"));
+        assert_eq!(meta.image.as_deref(), Some("https://e.com/a.png"));
+        assert_eq!(meta.site_name.as_deref(), Some("Example Press"));
+        assert_eq!(meta.keywords, vec!["rust", "web"]);
+        assert_eq!(meta.page_type.as_deref(), Some("NewsArticle"));
+        assert_eq!(meta.json_ld.len(), 1);
+    }
+
+    #[test]
+    fn html_metadata_wins_over_json_ld() {
+        let html = r#"<title>HTML title</title><meta name="author" content="Bob">
+            <script type="application/ld+json">{"@type":"Article","headline":"LD","author":"Ada"}</script>"#;
+        let meta = extract_metadata(html);
+        assert_eq!(meta.title.as_deref(), Some("HTML title"));
+        assert_eq!(meta.author.as_deref(), Some("Bob"));
+    }
+
+    #[test]
+    fn open_graph_and_icon_metadata() {
+        let html = r#"<head><meta property="og:site_name" content="Site"><meta property="og:image" content="https://e.com/i.png">
+            <meta property="og:type" content="article"><meta name="keywords" content="a, b,,A , c">
+            <link rel="shortcut icon" href="/favicon.ico"></head>"#;
+        let meta = extract_metadata(html);
+        assert_eq!(meta.site_name.as_deref(), Some("Site"));
+        assert_eq!(meta.image.as_deref(), Some("https://e.com/i.png"));
+        assert_eq!(meta.page_type.as_deref(), Some("article"));
+        assert_eq!(meta.keywords, vec!["a", "b", "c"]);
+        assert_eq!(meta.favicon.as_deref(), Some("/favicon.ico"));
+    }
+
+    #[test]
+    fn hostile_json_ld_is_bounded() {
+        let mut html = String::new();
+        html.push_str(r#"<script type="application/ld+json">{not json</script>"#);
+        html.push_str(&format!(
+            r#"<script type="application/ld+json">{}</script>"#,
+            "[".repeat(5000) + &"]".repeat(5000)
+        ));
+        html.push_str(&format!(
+            r#"<script type="application/ld+json">{{"@type":"Thing","name":"{}"}}</script>"#,
+            "x".repeat(MAX_JSON_LD_BYTES)
+        ));
+        for i in 0..20 {
+            html.push_str(&format!(
+                r#"<script type="application/ld+json">{{"@type":"Thing","name":"n{i}","d":"{}"}}</script>"#,
+                "y".repeat(4000)
+            ));
+        }
+        html.push_str("<script type=\"application/ld+json\">");
+        let meta = extract_metadata(&html);
+        assert!(meta.json_ld.len() <= MAX_JSON_LD_BLOCKS);
+        let kept: usize = meta.json_ld.iter().map(|b| b.to_string().len()).sum();
+        assert!(kept <= MAX_JSON_LD_KEPT_BYTES);
+        assert_eq!(meta.title.as_deref(), Some("n0"));
     }
 
     #[test]

@@ -132,6 +132,15 @@ Provide a builder to configure tool options, including:
   - `extraction_method: Option<String>` (`"full"`, `"main"`, `"readable"`,
     `"readable_fallback_main"`, `"agent_readable"`, `"agent_main"`, `"native_markdown"`,
     `"native_text"`, or `"raw"`)
+  - `site_name: Option<String>` (`og:site_name`, JSON-LD `publisher.name` or `WebSite.name`)
+  - `image: Option<String>` (`og:image`, `twitter:image`, JSON-LD `image`)
+  - `favicon: Option<String>` (`<link rel="icon">`, `shortcut icon`, `apple-touch-icon`)
+  - `keywords: Vec<String>` (`<meta name="keywords">` or JSON-LD `keywords`; max 32)
+  - `page_type: Option<String>` (`og:type` or the main JSON-LD `@type`)
+  - `json_ld: Vec<Value>` (`application/ld+json` blocks: at most 8 parsed, 64 KiB each, 16 KiB
+    kept). The main JSON-LD item (first that isn't `WebSite`/`Organization`/breadcrumbs)
+    fills title, description, author, dates, image, site name and keywords only where the
+    HTML left them empty.
 - `PageQuality`
   - `score: f32` (0.0 poor to 1.0 good)
   - `warnings: Vec<String>` (machine-readable labels such as `low_content`, `truncated`,
