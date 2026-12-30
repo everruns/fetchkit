@@ -67,6 +67,9 @@ pub struct FetchOptions {
     pub max_retry_wait: Option<std::time::Duration>,
     /// Custom content processors, consulted before the built-in ones.
     pub content_processors: Vec<Arc<dyn ContentProcessor>>,
+    /// Per-origin cache of agent-resource probes (`/llms.txt`, `/.well-known/...`).
+    /// `None` probes on every Markdown fetch. [`Tool`](crate::Tool) sets one.
+    pub agent_probe_cache: Option<crate::AgentProbeCache>,
 }
 
 // Manual Debug: `transport` is a trait object that does not implement Debug.
@@ -98,6 +101,7 @@ impl std::fmt::Debug for FetchOptions {
                 .unwrap_or("None"),
         )
         .field("document_conversion", &self.document_conversion)
+        .field("agent_probe_cache", &self.agent_probe_cache)
         .field(
             "content_processors",
             &self

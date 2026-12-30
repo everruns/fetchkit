@@ -396,6 +396,17 @@ async fn probe_agent_resources(base_url: &str, options: &FetchOptions) -> Vec<Ag
         return Vec::new();
     };
     let origin = base_url.origin().ascii_serialization();
+    match &options.agent_probe_cache {
+        Some(cache) => {
+            cache
+                .get_or_probe(&origin, || probe_origin(&origin, options))
+                .await
+        }
+        None => probe_origin(&origin, options).await,
+    }
+}
+
+async fn probe_origin(origin: &str, options: &FetchOptions) -> Vec<AgentResource> {
     let probes = AGENT_RESOURCE_PROBES
         .iter()
         .map(|(path, kind)| ((*path).to_string(), (*kind).to_string()))
@@ -2608,6 +2619,92 @@ mod tests {
         assert!(content.contains("## Agent resources"));
         assert!(content.contains("/auth.md"));
         assert!(content.contains("/openapi.json"));
+    }
+
+    #[tokio::test]
+    async fn test_agent_probe_cache_probes_an_origin_once() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string("<html><body><p>Page</p></body></html>")
+                    .insert_header("content-type", "text/html"),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("HEAD"))
+            .and(path("/llms.txt"))
+            .respond_with(ResponseTemplate::new(200).insert_header("content-type", "text/plain"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("HEAD"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+
+        let fetcher = DefaultFetcher::new();
+        let options = FetchOptions {
+            enable_markdown: true,
+            dns_policy: DnsPolicy::allow_all(),
+            agent_probe_cache: Some(crate::AgentProbeCache::new(Duration::from_secs(60), 8)),
+            ..Default::default()
+        };
+        for page in ["a", "b", "c"] {
+            let request = FetchRequest::new(format!("{}/{page}", server.uri())).as_markdown();
+            let response = fetcher.fetch(&request, &options).await.unwrap();
+            assert!(
+                response.content.unwrap().contains("/llms.txt"),
+                "page {page}"
+            );
+        }
+        let heads = server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|request| request.method == wiremock::http::Method::HEAD)
+            .count();
+        assert_eq!(
+            heads,
+            AGENT_RESOURCE_PROBES.len(),
+            "one probe round for three pages"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_without_agent_probe_cache_every_fetch_probes() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string("<html><body><p>Page</p></body></html>")
+                    .insert_header("content-type", "text/html"),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("HEAD"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+        let fetcher = DefaultFetcher::new();
+        let options = FetchOptions {
+            enable_markdown: true,
+            dns_policy: DnsPolicy::allow_all(),
+            ..Default::default()
+        };
+        for page in ["a", "b"] {
+            let request = FetchRequest::new(format!("{}/{page}", server.uri())).as_markdown();
+            fetcher.fetch(&request, &options).await.unwrap();
+        }
+        let heads = server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|request| request.method == wiremock::http::Method::HEAD)
+            .count();
+        assert_eq!(heads, 2 * AGENT_RESOURCE_PROBES.len());
     }
 
     #[tokio::test]

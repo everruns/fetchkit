@@ -23,6 +23,10 @@ navigation links to Markdown output.
 2. HTML fetches MUST inspect agent-relevant `<link>` and `<meta>` declarations.
 3. Markdown `GET` fetches MUST probe `/llms.txt`, `/llms-full.txt`, `/auth.md`, and the
    documented fixed set of relevant `/.well-known/` paths on the final origin.
+   A `Tool` reuses an origin's probe result for `agent_probe_ttl` (default 10
+   minutes, at most 256 origins, `Duration::ZERO` disables); concurrent fetches
+   of one origin share one probe round. The cache belongs to one built tool and
+   its clones. `FetchOptions` callers opt in with `agent_probe_cache`.
 4. FetchKit MUST NOT enumerate arbitrary `/.well-known/` paths or recursively
    fetch discovered resources.
 5. Probes MUST use existing SSRF, DNS, redirect, proxy, timeout, and request

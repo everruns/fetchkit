@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- `Tool` caches each site's agent-resource probes (`/llms.txt`, `/.well-known/...`) for 10 minutes (up to 256 sites) instead of sending ten extra HEAD requests with every Markdown fetch. `ToolBuilder::agent_probe_ttl` changes it; `Duration::ZERO` probes every time. `FetchOptions::agent_probe_cache` (new field) opts library callers in.
+
 - `ReqwestTransport` builds its TLS config once per process instead of once per request, which reloaded every system root certificate each time. Still a fresh client per request, with TLS session resumption off. About 2x the pages per second on the firecrawl-blood saved-docs benchmark (170 to 360 on 4 cores).
 
 ### Added
