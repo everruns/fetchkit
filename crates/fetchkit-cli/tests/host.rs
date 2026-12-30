@@ -20,6 +20,7 @@ struct TestHost {
     refused: Vec<HostFeature>,
     transport: Option<Arc<dyn HttpTransport>>,
     broken_pipe: bool,
+    files: Mutex<std::collections::BTreeMap<String, String>>,
 }
 
 impl TestHost {
@@ -45,6 +46,24 @@ impl CliHost for TestHost {
     }
     fn env_var(&self, _name: &str) -> Option<String> {
         None
+    }
+    fn read_file(&self, path: &str) -> io::Result<String> {
+        self.files
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+    fn write_file(&self, path: &str, contents: &[u8]) -> io::Result<()> {
+        let text = String::from_utf8_lossy(contents).into_owned();
+        self.files.lock().unwrap().insert(path.to_string(), text);
+        Ok(())
+    }
+    fn append_file(&self, path: &str, text: &str) -> io::Result<()> {
+        let mut files = self.files.lock().unwrap();
+        files.entry(path.to_string()).or_default().push_str(text);
+        Ok(())
     }
     fn configure_tool(&self, builder: ToolBuilder) -> ToolBuilder {
         match &self.transport {
@@ -263,4 +282,72 @@ fn run_future_is_send() {
     fn assert_send<T: Send>(_: T) {}
     let host = TestHost::default();
     assert_send(run(["fetchkit", "--help"], &host));
+}
+
+#[tokio::test]
+async fn crawl_writes_pages_and_journal_through_the_host() {
+    let transport = Arc::new(PageTransport {
+        calls: Mutex::new(Vec::new()),
+    });
+    let host = TestHost {
+        transport: Some(transport.clone()),
+        ..Default::default()
+    };
+    let args = ["crawl", "https://example.com/", "--out", "site"];
+    assert_eq!(run_with(&host, &args).await, 0, "{}", host.err());
+    let files = host.files.lock().unwrap().clone();
+    let page = &files["site/example.com/index.md"];
+    assert!(
+        page.starts_with("---\nurl: \"https://example.com/\""),
+        "{page}"
+    );
+    assert!(page.contains("# Hello"), "{page}");
+    assert!(files["site/.fetchkit-crawl.jsonl"].contains("\"file\":\"example.com/index.md\""));
+    assert!(host.err().contains("crawled 1 pages"), "{}", host.err());
+
+    // A second run into the same directory must opt in to resuming.
+    let again = TestHost {
+        transport: Some(transport.clone()),
+        files: Mutex::new(files),
+        ..Default::default()
+    };
+    assert_eq!(run_with(&again, &args).await, 1);
+    assert!(again.err().contains("--resume"), "{}", again.err());
+    let calls = transport.calls.lock().unwrap().len();
+    let resume = ["crawl", "https://example.com/", "--out", "site", "--resume"];
+    assert_eq!(run_with(&again, &resume).await, 0, "{}", again.err());
+    assert!(
+        again.err().contains("1 from earlier runs"),
+        "{}",
+        again.err()
+    );
+    // Only robots.txt and the sitemap were requested again, not the page.
+    let new_calls: Vec<String> = transport.calls.lock().unwrap()[calls..].to_vec();
+    assert!(
+        new_calls.iter().all(|u| !u.ends_with(".com/")),
+        "{new_calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn crawl_streams_json_lines_without_out() {
+    let host = TestHost {
+        transport: Some(Arc::new(PageTransport {
+            calls: Mutex::new(Vec::new()),
+        })),
+        ..Default::default()
+    };
+    let args = ["crawl", "https://example.com/", "-o", "json"];
+    assert_eq!(run_with(&host, &args).await, 0, "{}", host.err());
+    let line: serde_json::Value = serde_json::from_str(host.out().trim()).unwrap();
+    assert_eq!(line["depth"], 0);
+    assert_eq!(line["response"]["url"], "https://example.com/");
+    assert_eq!(
+        run_with(
+            &TestHost::default(),
+            &["crawl", "https://example.com/", "--resume"]
+        )
+        .await,
+        1
+    );
 }

@@ -302,6 +302,26 @@ Provide a builder to configure tool options, including:
 - URLs dedupe without fragment and trailing slash; at most 50,000 URLs are read and
   `limit` (default 100, max 5000) returned, with `truncated` when more matched.
 
+### Site Crawl
+
+- `fetchkit::site_crawl::crawl_site`, `Tool::crawl_site`, CLI `fetchkit crawl`. Not exposed
+  to agents: the tool's `crawl: true` stays the bounded discovery above.
+- Breadth first from the start page (adopting the host it redirects to), within the map
+  scope (host or subdomains, path regexes, robots.txt). Sitemap URLs join at depth 1;
+  `sitemap: only` follows no links. Defaults: limit 100 (max 50,000), depth 3 (max 64),
+  concurrency 4 (max 16), page focus `agent`, Markdown.
+- Politeness: `delay` (max 60 s) and robots.txt `Crawl-delay` (capped 30 s, ignored with
+  `ignore_robots`) space request starts. A page whose `Retry-After` exceeds
+  `max_retry_wait` pauses the crawl (max 60 s) and is retried once.
+- A page redirecting out of scope or onto a crawled page is skipped. Fetch errors and
+  4xx/5xx pages are reported as pages. A callback error stops the crawl.
+- Pages stream to the callback; resume by passing earlier pages (URL, depth, in-scope
+  links) back as `ResumedPage`s.
+- CLI `--out DIR`: `DIR/<host>/<path>.md` (directory paths `index.md`, query as hash
+  suffix) plus the journal `DIR/.fetchkit-crawl.jsonl`; reusing a directory needs
+  `--resume`. Files go through `CliHost::{read_file,write_file,append_file}`; hosts
+  without files refuse. Without `--out`: Markdown documents or `-o json` lines on stdout.
+
 ### SSRF Prevention (DNS Policy)
 
 By default, Fetchkit blocks connections to private/reserved IP ranges:

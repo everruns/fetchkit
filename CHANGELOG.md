@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `fetchkit crawl <url>` (and `fetchkit::site_crawl`, `Tool::crawl_site`) crawls a whole site breadth first within its host, honouring robots.txt, Crawl-delay and Retry-After, with limits, depth, path regexes, sitemaps and concurrency. `--out DIR` writes one Markdown file per page plus a journal, and `--resume` continues an interrupted crawl.
 - `fetchkit map <url>` (and `map: true` in the tool, `Tool::map`, `fetchkit::map`) lists a site's URLs from robots.txt sitemaps (indexes and gzip included), `/llms.txt` and the start page's links, honouring robots.txt, with path regexes, search and limits.
 - Code fences pick up the language from more highlighters (GitHub, Sphinx/Pygments, MediaWiki, SyntaxHighlighter, Pandoc, `data-lang`) and from wrapper elements.
 - `main`, `readable` and `agent` focus drop link-row menus and copyright lines left at the top and bottom of the Markdown.
