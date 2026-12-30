@@ -61,6 +61,10 @@ pub enum FetchError {
     /// Rendered fetch requested but not enabled or not compiled in
     #[error("Rendered fetch backend not available")]
     RenderNotAvailable,
+
+    /// An include/exclude CSS selector that can't be used
+    #[error("Invalid selector: {0}")]
+    InvalidSelector(String),
 }
 
 impl FetchError {

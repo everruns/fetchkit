@@ -917,6 +917,7 @@ mod tests {
                 body,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Full,
+                selection: Default::default(),
             })
             .await
             .unwrap()

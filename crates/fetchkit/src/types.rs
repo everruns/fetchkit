@@ -133,6 +133,14 @@ pub struct FetchRequest {
     /// explicitly enable the requested backend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render: Option<RenderMode>,
+
+    /// CSS selectors of the only HTML elements to keep (e.g. `["article", ".content"]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_selectors: Option<Vec<String>>,
+
+    /// CSS selectors of HTML elements to drop (e.g. `[".ads", "#comments"]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude_selectors: Option<Vec<String>>,
 }
 
 impl FetchRequest {
@@ -184,6 +192,24 @@ impl FetchRequest {
     /// Set content focus mode ("full", "main", "readable", or "agent")
     pub fn content_focus(mut self, focus: impl Into<String>) -> Self {
         self.content_focus = Some(focus.into());
+        self
+    }
+
+    /// Keep only HTML elements matching these CSS selectors
+    pub fn include_selectors<S: Into<String>>(
+        mut self,
+        selectors: impl IntoIterator<Item = S>,
+    ) -> Self {
+        self.include_selectors = Some(selectors.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Drop HTML elements matching these CSS selectors
+    pub fn exclude_selectors<S: Into<String>>(
+        mut self,
+        selectors: impl IntoIterator<Item = S>,
+    ) -> Self {
+        self.exclude_selectors = Some(selectors.into_iter().map(Into::into).collect());
         self
     }
 

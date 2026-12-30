@@ -302,6 +302,7 @@ to protect against changes between validation and write.
 | TM-DOS-008 | Zip bomb or adversarial Office document | Medium | Archive/part budgets, DOCX dimension and padded-cell admission before rendering, legacy DOCX incremental byte admission, per-sheet output caps, shared two-document blocking cap | MITIGATED |
 | TM-DOS-009 | Quadratic CPU in readable/agent extraction | Medium | `'<article>' * N + '</article>'` made the readable pass rescan the rest of the body per nested open (O(N x len): 20k opens took 0.7 s debug, 200k extrapolated to minutes). Closes are now matched in one forward pass, substring searches resume from cached positions, and scored candidate bytes are capped at 8x the document. Regression: `test_extract_readable_content_linear_on_hostile_nesting` | MITIGATED |
 | TM-DOS-010 | Retry amplification or hostile `Retry-After` stalling a fetch | Low | At most two extra requests per fetch (one Markdown-Accept fallback on 4xx, one Retry-After retry); waits above `max_retry_wait` (default 10 s) are reported via `retry_after_seconds`, never slept; absurd values saturate. Regression: `long_retry_after_is_reported_not_slept` | MITIGATED |
+| TM-DOS-011 | CPU exhaustion through include/exclude selectors on hostile nesting | Low | One streaming pass; selector count/length/compound caps; combinators consider at most 256 ancestors (O(page x 256 x compounds)). Regression: `select::tests::hostile_nesting_stays_linear` | MITIGATED |
 
 ### Mitigation Details
 

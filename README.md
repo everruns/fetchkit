@@ -150,6 +150,7 @@ fetchkit fetch https://example.com --hardened
 
 # Discover a small same-origin page map for an agent
 fetchkit fetch https://example.com --content-focus agent --crawl --max-pages 5
+fetchkit fetch https://example.com --include-selector article --exclude-selector .ads
 
 # Optional JS/DOM rendering for simple SPAs/docs (requires render-rakers feature)
 fetchkit fetch https://example.com/app --render-rakers
@@ -319,6 +320,8 @@ response = tool.fetch("https://example.com")
 | `if_none_match` | string? | ETag for conditional `If-None-Match` |
 | `if_modified_since` | string? | Timestamp for conditional `If-Modified-Since` |
 | `render` | string? | `"rakers"` to opt into rendered fetch when enabled |
+| `include_selectors` | string[]? | CSS selectors of the only HTML elements to keep (`["article", ".docs"]`); applied before `content_focus` |
+| `exclude_selectors` | string[]? | CSS selectors of HTML elements to drop (`[".ads", "#comments"]`) |
 
 ## Response Fields
 

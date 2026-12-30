@@ -29,6 +29,8 @@ pub struct ContentProcessorInput {
     pub output_format: ContentOutputFormat,
     /// HTML content-selection strategy.
     pub content_focus: ContentFocus,
+    /// Include/exclude CSS selectors, applied before `content_focus`.
+    pub selection: crate::select::ContentSelection,
 }
 
 /// Requested representation produced by a content processor.
@@ -288,6 +290,11 @@ impl ContentProcessor for HtmlProcessor {
         let mut metadata = extract_metadata(&html);
         metadata.headings = extract_headings(&html);
 
+        let html = if input.selection.is_empty() {
+            html
+        } else {
+            input.selection.apply(&html)
+        };
         let (focused_html, extraction_method) = match input.content_focus {
             ContentFocus::Full => (html, "full"),
             ContentFocus::Main => (strip_boilerplate(&html), "main"),
@@ -408,6 +415,7 @@ mod tests {
                 ),
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Main,
+                selection: Default::default(),
             })
             .await
             .unwrap();
@@ -433,6 +441,7 @@ mod tests {
                 ),
                 output_format: ContentOutputFormat::Raw,
                 content_focus: ContentFocus::Main,
+                selection: Default::default(),
             })
             .await
             .unwrap();
@@ -454,6 +463,7 @@ mod tests {
                 body: Bytes::from_static(b"<p>Ignored by stub</p>"),
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Full,
+                selection: Default::default(),
             })
             .await
             .unwrap();
@@ -475,6 +485,7 @@ mod tests {
                 body: text_pdf("Hello from PDF"),
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Full,
+                selection: Default::default(),
             })
             .await
             .unwrap();

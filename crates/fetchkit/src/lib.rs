@@ -90,6 +90,7 @@ mod error;
 pub mod fetchers;
 pub mod file_saver;
 pub mod retry;
+pub mod select;
 mod tool;
 pub mod transport;
 mod types;

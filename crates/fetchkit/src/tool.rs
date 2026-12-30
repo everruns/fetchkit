@@ -857,7 +857,8 @@ fn validate_args(tool: &Tool, args: &Value) -> Result<(), ToolError> {
             "as_markdown" => tool.enable_markdown,
             "as_text" => tool.enable_text,
             "save_to_file" => tool.enable_save_to_file,
-            "content_focus" | "if_none_match" | "if_modified_since" | "crawl" | "max_pages" => true,
+            "content_focus" | "if_none_match" | "if_modified_since" | "crawl" | "max_pages"
+            | "include_selectors" | "exclude_selectors" => true,
             "render" => tool.enable_render_rakers,
             _ => false,
         };
@@ -878,6 +879,10 @@ fn validate_request(tool: &Tool, request: &FetchRequest) -> Result<(), ToolError
     if !request.url.starts_with("http://") && !request.url.starts_with("https://") {
         return Err(map_fetch_error(tool.locale(), FetchError::InvalidUrlScheme));
     }
+
+    crate::select::ContentSelection::from_request(request).map_err(|err| {
+        map_fetch_error(tool.locale(), FetchError::InvalidSelector(err.to_string()))
+    })?;
 
     Ok(())
 }
@@ -948,6 +953,26 @@ fn build_input_schema(
         );
     }
 
+    for (name, description) in [
+        (
+            "include_selectors",
+            "CSS selectors of the only elements to keep, e.g. [\"article\", \".docs-content\"]. Supports tag, #id, .class, [attr], [attr=v|^=|$=|*=|~=], descendant and > combinators.",
+        ),
+        (
+            "exclude_selectors",
+            "CSS selectors of elements to drop, e.g. [\".ads\", \"#comments\", \"nav\"]. Same syntax as include_selectors.",
+        ),
+    ] {
+        properties.insert(
+            name.to_string(),
+            json!({
+                "type": "array",
+                "items": { "type": "string" },
+                "maxItems": 32,
+                "description": description
+            }),
+        );
+    }
     properties.insert(
         "content_focus".to_string(),
         json!({
@@ -1160,6 +1185,15 @@ fn build_help(tool: &Tool) -> String {
         "\"full\"",
         parameter_description(tool.locale(), "content_focus"),
     ));
+    for name in ["include_selectors", "exclude_selectors"] {
+        rows.push(table_row(
+            name,
+            "string[]",
+            "no",
+            "—",
+            parameter_description(tool.locale(), name),
+        ));
+    }
     rows.push(table_row(
         "crawl",
         "boolean",
@@ -1275,6 +1309,8 @@ fn parameter_description(locale: &str, field: &str) -> &'static str {
         (true, "crawl") => "Обмежене same-origin виявлення сторінок для агентів",
         (true, "max_pages") => "Максимум сторінок для crawl, включно з початковою",
         (true, "render") => "Необов’язковий backend рендерингу: `rakers`",
+        (true, "include_selectors") => "CSS-селектори елементів, які залишити (лише вони)",
+        (true, "exclude_selectors") => "CSS-селектори елементів, які прибрати",
         (false, "url") => "HTTP/HTTPS URL, or a bare domain URL normalized to `https://`",
         (false, "method") => "`GET` or `HEAD`",
         (false, "as_markdown") => "Convert HTML to markdown",
@@ -1284,6 +1320,8 @@ fn parameter_description(locale: &str, field: &str) -> &'static str {
         (false, "crawl") => "Bounded same-origin page discovery for agents",
         (false, "max_pages") => "Maximum crawl pages, including the seed",
         (false, "render") => "Optional rendered-fetch backend: `rakers`",
+        (false, "include_selectors") => "CSS selectors of the only elements to keep",
+        (false, "exclude_selectors") => "CSS selectors of elements to drop",
         _ => "",
     }
 }
@@ -1306,6 +1344,7 @@ fn map_fetch_error(locale: &str, err: FetchError) -> ToolError {
         FetchError::SaveError(_) => user_error(locale, user_text(locale, "save_error")),
         FetchError::SaverNotAvailable => user_error(locale, user_text(locale, "saver_missing")),
         FetchError::RenderNotAvailable => user_error(locale, user_text(locale, "render_missing")),
+        FetchError::InvalidSelector(message) => user_error(locale, message),
     }
 }
 
@@ -1484,6 +1523,14 @@ mod tests {
             .contains("bare domain URL"));
         assert_eq!(input_schema["properties"]["method"]["default"], "GET");
         assert!(input_schema["properties"]["content_focus"].is_object());
+        assert_eq!(
+            input_schema["properties"]["include_selectors"]["type"],
+            "array"
+        );
+        assert_eq!(
+            input_schema["properties"]["exclude_selectors"]["type"],
+            "array"
+        );
         assert!(input_schema["properties"]["crawl"].is_object());
         assert!(input_schema["properties"]["max_pages"].is_object());
         assert!(input_schema["properties"]["if_none_match"].is_object());
@@ -1555,6 +1602,21 @@ mod tests {
             "max_pages": 3
         }));
         assert!(ok.is_ok());
+    }
+
+    #[test]
+    fn test_execution_validates_selectors() {
+        let ok = Tool::default().execution(json!({
+            "url": "https://example.com",
+            "include_selectors": ["main", "article.post"],
+            "exclude_selectors": [".ads, #comments"]
+        }));
+        assert!(ok.is_ok());
+        let err = Tool::default()
+            .execution(json!({"url": "https://example.com", "exclude_selectors": ["a + b"]}))
+            .unwrap_err();
+        assert!(matches!(&err, ToolError::UserFacing(_)));
+        assert!(err.to_string().contains("a + b"));
     }
 
     #[test]

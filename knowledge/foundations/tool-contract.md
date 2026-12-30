@@ -444,6 +444,20 @@ Content is HTML if:
 - `Content-Type` contains `text/html` or `application/xhtml`, OR
 - Body starts with `<!DOCTYPE` or `<html`.
 
+#### Include / Exclude Selectors
+
+`include_selectors` / `exclude_selectors` (CLI `--include-selector` / `--exclude-selector`,
+repeatable) shape the HTML before `content_focus` and conversion (`fetchkit::select`):
+- Subset: type, `*`, `#id`, `.class`, `[attr]`, `[attr=|~=|^=|$=|*=v]`, descendant and `>`
+  combinators, `,` lists. Pseudo-classes and sibling combinators are rejected.
+- Invalid selectors fail with `InvalidSelector` before any request (tool: user error).
+- Include keeps only matching elements (outermost match, newline-joined); exclude drops
+  matching elements, also inside included ones. Include that matches nothing returns empty content.
+- Metadata (title, JSON-LD, headings) is still read from the whole page.
+- Applies to HTML handled by the default fetcher and crawl pages; specialized fetchers
+  (Wikipedia, GitHub, ...) and native Markdown responses ignore selectors.
+- Limits: 32 selectors per list, 256 chars each, 8 compounds; combinators look at the nearest
+  256 ancestors, keeping the pass linear.
 #### Text Decoding
 
 Text bodies are decoded by the WHATWG sniffing order (`fetchkit::charset`): byte order

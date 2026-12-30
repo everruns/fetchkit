@@ -1120,7 +1120,7 @@ fn numeric_reference(code: u32) -> Decoded {
 }
 
 /// Decode every character reference in an attribute value.
-fn decode_attribute_entities(value: &str) -> String {
+pub(crate) fn decode_attribute_entities(value: &str) -> String {
     if !value.contains('&') {
         return value.to_string();
     }

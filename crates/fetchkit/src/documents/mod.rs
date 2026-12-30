@@ -868,6 +868,7 @@ mod tests {
             body: Bytes::from_static(body),
             output_format: ContentOutputFormat::Markdown,
             content_focus: ContentFocus::Full,
+            selection: Default::default(),
         }
     }
 

@@ -35,7 +35,8 @@ pub struct PyFetchRequest {
 impl PyFetchRequest {
     /// Create a new request
     #[new]
-    #[pyo3(signature = (url, method=None, as_markdown=None, as_text=None, content_focus=None, crawl=None, max_pages=None))]
+    #[pyo3(signature = (url, method=None, as_markdown=None, as_text=None, content_focus=None, crawl=None, max_pages=None, include_selectors=None, exclude_selectors=None))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         url: String,
         method: Option<String>,
@@ -44,6 +45,8 @@ impl PyFetchRequest {
         content_focus: Option<String>,
         crawl: Option<bool>,
         max_pages: Option<usize>,
+        include_selectors: Option<Vec<String>>,
+        exclude_selectors: Option<Vec<String>>,
     ) -> PyResult<Self> {
         let mut req = FetchRequest::new(url);
 
@@ -56,6 +59,8 @@ impl PyFetchRequest {
         req.content_focus = content_focus;
         req.crawl = crawl;
         req.max_pages = max_pages;
+        req.include_selectors = include_selectors;
+        req.exclude_selectors = exclude_selectors;
 
         Ok(Self { inner: req })
     }
@@ -354,7 +359,7 @@ impl PyFetchkitTool {
     }
 
     /// Fetch a URL directly (convenience method)
-    #[pyo3(signature = (url, method=None, as_markdown=None, as_text=None, content_focus=None, crawl=None, max_pages=None))]
+    #[pyo3(signature = (url, method=None, as_markdown=None, as_text=None, content_focus=None, crawl=None, max_pages=None, include_selectors=None, exclude_selectors=None))]
     #[allow(clippy::too_many_arguments)]
     fn fetch(
         &self,
@@ -365,6 +370,8 @@ impl PyFetchkitTool {
         content_focus: Option<String>,
         crawl: Option<bool>,
         max_pages: Option<usize>,
+        include_selectors: Option<Vec<String>>,
+        exclude_selectors: Option<Vec<String>>,
     ) -> PyResult<PyFetchResponse> {
         let request = PyFetchRequest::new(
             url,
@@ -374,6 +381,8 @@ impl PyFetchkitTool {
             content_focus,
             crawl,
             max_pages,
+            include_selectors,
+            exclude_selectors,
         )?;
         self.execute(request)
     }
@@ -446,7 +455,7 @@ fn deprecated_fetch_kit_tool(
 
 /// Fetch a URL using default options (convenience function)
 #[pyfunction]
-#[pyo3(signature = (url, method=None, as_markdown=None, as_text=None, content_focus=None, crawl=None, max_pages=None))]
+#[pyo3(signature = (url, method=None, as_markdown=None, as_text=None, content_focus=None, crawl=None, max_pages=None, include_selectors=None, exclude_selectors=None))]
 #[allow(clippy::too_many_arguments)]
 fn fetch(
     url: String,
@@ -456,6 +465,8 @@ fn fetch(
     content_focus: Option<String>,
     crawl: Option<bool>,
     max_pages: Option<usize>,
+    include_selectors: Option<Vec<String>>,
+    exclude_selectors: Option<Vec<String>>,
 ) -> PyResult<PyFetchResponse> {
     let tool = PyFetchkitTool::new(
         true, true, None, None, None, None, true, false, None, None, None, false, None, None,
@@ -469,6 +480,8 @@ fn fetch(
         content_focus,
         crawl,
         max_pages,
+        include_selectors,
+        exclude_selectors,
     )
 }
 
