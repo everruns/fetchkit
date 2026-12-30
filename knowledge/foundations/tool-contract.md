@@ -487,14 +487,25 @@ windows-1252. Invalid sequences become U+FFFD; decoding never fails.
 - `strong`/`b` -> `**`, `em`/`i` -> `*`.
 - `del`/`s`/`strike` -> `~~`, `mark` -> `==`.
 - `pre` -> collision-safe fenced code block; inline `code` uses a delimiter longer
-  than any contained backtick run.
+  than any contained backtick run. The fence language comes from `data-lang`/`data-language`
+  or a highlighter class prefix (`language-`, `lang-`, `highlight-source-`, `highlight-`,
+  `mw-highlight-lang-`, `brush:`, `sourceCode-`, `source-`) on the `pre`, its `code`, or up to
+  three wrapping `div`/`figure`s; `none`, `text`, `plain`, `default` and similar mean none.
 - `blockquote` -> `> ` prefix.
 - Links and images preserve optional titles. Destinations containing spaces or
   parentheses use angle-bracket Markdown destinations.
 - Images prefer the highest-resolution `srcset` candidate and resolve it against
   the final response URL.
-- Tables always include a delimiter row, pad uneven rows, preserve inline cell
+- Data tables always include a delimiter row, pad uneven rows, preserve inline cell
   formatting, and escape literal pipes.
+- Layout tables are written as their cells' content in reading order, not as Markdown
+  tables: `role="presentation"`/`"none"`, a cell holding a table, or, with no `<th>`, one
+  column, one row, or at least a third of cells reading like page content (several blocks or
+  over 200 visible chars). Nested tables inside cells are converted with their cell.
+- `main`, `readable` and `agent` focus trim the Markdown's edges: before the first and after
+  the last prose paragraph, rows of 3+ short links (80%+ link text, no images) and a closing
+  copyright line are dropped, when the page has 500+ prose chars. Code, headings and blocks
+  right under a `##` subheading stay. `full` keeps everything.
 - Standardized footnote references/definitions use `[^id]` syntax and omit backlinks.
 - Math with `data-latex`, `alttext`, or TeX annotations uses `$...$`/`$$...$$`.
 - Standardized callouts use `> [!type]`, including fold markers.
