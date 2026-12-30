@@ -20,6 +20,7 @@ use crate::documents::{DefaultFormatDetector, FormatDetector};
 use crate::error::FetchError;
 use crate::fetchers::Fetcher;
 use crate::file_saver::FileSaver;
+use crate::retry;
 use crate::transport::{BodyStream, TransportMethod, TransportRequest, TransportResponse};
 use crate::types::{
     AgentResource, FetchRequest, FetchResponse, HttpMethod, PageMetadata, PageQuality,
@@ -106,6 +107,8 @@ pub(crate) const TRUNCATION_MESSAGE: &str = "\n\n[..content truncated...]";
 
 // THREAT[TM-SSRF-010]: Maximum redirects to follow with IP validation at each hop
 const MAX_REDIRECTS: usize = 10;
+/// Accept for HTML or text, and the retry when a site refuses a Markdown Accept.
+const HTML_ACCEPT: &str = "text/html, text/plain, */*;q=0.8";
 
 // Agent discovery is deliberately shallow: fixed same-origin paths, no recursion.
 const AGENT_RESOURCE_PROBES: &[(&str, &str)] = &[
@@ -469,12 +472,12 @@ impl Fetcher for DefaultFetcher {
             // HTML conversion entirely.
             "text/markdown, text/html;q=0.9, text/plain;q=0.8, */*;q=0.7"
         } else if wants_text {
-            "text/html, text/plain, */*;q=0.8"
+            HTML_ACCEPT
         } else {
             "*/*"
         };
 
-        let headers = build_headers(options, accept, &request);
+        let mut headers = build_headers(options, accept, &request);
         let parsed_url = url::Url::parse(&request.url).map_err(|_| FetchError::InvalidUrlScheme)?;
 
         let reqwest_method = match method {
@@ -483,14 +486,47 @@ impl Fetcher for DefaultFetcher {
         };
 
         // THREAT[TM-SSRF-010]: Follow redirects manually so every hop is re-validated.
-        let (response, redirect_chain) = send_request_following_redirects(
-            parsed_url,
-            reqwest_method,
-            headers,
-            options,
-            FIRST_BYTE_TIMEOUT,
-        )
-        .await?;
+        let send = |headers: HeaderMap| {
+            send_request_following_redirects(
+                parsed_url.clone(),
+                reqwest_method.clone(),
+                headers,
+                options,
+                FIRST_BYTE_TIMEOUT,
+            )
+        };
+        let (mut response, mut redirect_chain) = send(headers.clone()).await?;
+
+        // THREAT[TM-DOS-010]: at most two extra requests, each asked for by the server.
+        if wants_markdown && retry::is_markdown_refusal(response.status) {
+            debug!(
+                status = response.status,
+                "Retrying without Accept: text/markdown"
+            );
+            headers = build_headers(options, HTML_ACCEPT, &request);
+            (response, redirect_chain) = send(headers.clone()).await?;
+        }
+        let mut retry_after_seconds = None;
+        if retry::is_throttled(response.status) {
+            if let Some(wait) = header_value(&response.headers, "retry-after").and_then(|v| {
+                retry::retry_after(
+                    v,
+                    header_value(&response.headers, "date"),
+                    std::time::SystemTime::now(),
+                )
+            }) {
+                let max_wait = options
+                    .max_retry_wait
+                    .unwrap_or(retry::DEFAULT_MAX_RETRY_WAIT);
+                if !max_wait.is_zero() && wait <= max_wait {
+                    debug!(?wait, status = response.status, "Waiting out Retry-After");
+                    tokio::time::sleep(wait).await;
+                    (response, redirect_chain) = send(headers).await?;
+                } else {
+                    retry_after_seconds = Some(wait.as_secs().max(1));
+                }
+            }
+        }
 
         let status_code = response.status;
         let final_url = response.url.to_string();
@@ -507,6 +543,7 @@ impl Fetcher for DefaultFetcher {
             return Ok(FetchResponse {
                 url: final_url,
                 status_code,
+                retry_after_seconds,
                 content_type: meta.content_type,
                 last_modified: meta.last_modified,
                 etag: meta.etag,
@@ -519,6 +556,7 @@ impl Fetcher for DefaultFetcher {
             return Ok(FetchResponse {
                 url: final_url,
                 status_code,
+                retry_after_seconds,
                 content_type: meta.content_type,
                 size: meta.content_length,
                 last_modified: meta.last_modified,
@@ -551,6 +589,7 @@ impl Fetcher for DefaultFetcher {
                 return Ok(FetchResponse {
                     url: final_url,
                     status_code,
+                    retry_after_seconds,
                     content_type: meta.content_type,
                     size: meta.content_length,
                     last_modified: meta.last_modified,
@@ -614,6 +653,7 @@ impl Fetcher for DefaultFetcher {
                 return Ok(FetchResponse {
                     url: final_url,
                     status_code,
+                    retry_after_seconds,
                     content_type: meta.content_type,
                     size: Some(size),
                     last_modified: meta.last_modified,
@@ -714,6 +754,7 @@ impl Fetcher for DefaultFetcher {
                     Ok(FetchResponse {
                         url: final_url,
                         status_code,
+                        retry_after_seconds,
                         content_type: meta.content_type,
                         size: Some(size),
                         last_modified: meta.last_modified,
@@ -735,6 +776,7 @@ impl Fetcher for DefaultFetcher {
                 Err(error) => Ok(FetchResponse {
                     url: final_url,
                     status_code,
+                    retry_after_seconds,
                     content_type: meta.content_type,
                     size: Some(size),
                     last_modified: meta.last_modified,
@@ -811,6 +853,7 @@ impl Fetcher for DefaultFetcher {
         Ok(FetchResponse {
             url: final_url,
             status_code,
+            retry_after_seconds,
             content_type: meta.content_type,
             size: Some(size),
             last_modified: meta.last_modified,
@@ -1767,6 +1810,161 @@ mod tests {
 
         let redirect = redirect_target(&base_url, &response, &FetchOptions::default());
         assert!(matches!(redirect, Err(FetchError::InvalidUrlScheme)));
+    }
+
+    fn retry_options() -> FetchOptions {
+        FetchOptions {
+            enable_markdown: true,
+            dns_policy: DnsPolicy::allow_all(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn markdown_accept_refused_with_404_is_retried_as_html() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/page"))
+            .and(wiremock::matchers::header_regex("accept", "^text/markdown"))
+            .respond_with(ResponseTemplate::new(404).set_body_string("nope"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/page"))
+            .and(wiremock::matchers::header_regex("accept", "^text/html"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw("<h1>Hello</h1>", "text/html"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let request = FetchRequest::new(format!("{}/page", server.uri())).as_markdown();
+        let response = DefaultFetcher::new()
+            .fetch(&request, &retry_options())
+            .await
+            .unwrap();
+        assert_eq!(response.status_code, 200);
+        assert!(response.content.unwrap().contains("# Hello"));
+    }
+
+    #[tokio::test]
+    async fn real_404_is_asked_twice_and_kept() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/gone"))
+            .respond_with(ResponseTemplate::new(404).set_body_string("missing"))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let request = FetchRequest::new(format!("{}/gone", server.uri())).as_markdown();
+        let response = DefaultFetcher::new()
+            .fetch(&request, &retry_options())
+            .await
+            .unwrap();
+        assert_eq!(response.status_code, 404);
+    }
+
+    #[tokio::test]
+    async fn raw_fetch_404_is_not_retried() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/gone"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let request = FetchRequest::new(format!("{}/gone", server.uri()));
+        let response = DefaultFetcher::new()
+            .fetch(&request, &retry_options())
+            .await
+            .unwrap();
+        assert_eq!(response.status_code, 404);
+    }
+
+    #[tokio::test]
+    async fn short_retry_after_is_waited_out_once() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/busy"))
+            .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "1"))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/busy"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw("<p>ok</p>", "text/html"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let request = FetchRequest::new(format!("{}/busy", server.uri())).as_markdown();
+        let started = std::time::Instant::now();
+        let response = DefaultFetcher::new()
+            .fetch(&request, &retry_options())
+            .await
+            .unwrap();
+        assert_eq!(response.status_code, 200);
+        assert!(started.elapsed() >= Duration::from_millis(900));
+        assert_eq!(response.retry_after_seconds, None);
+    }
+
+    #[tokio::test]
+    async fn long_retry_after_is_reported_not_slept() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/busy"))
+            .respond_with(ResponseTemplate::new(503).insert_header("retry-after", "3600"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let request = FetchRequest::new(format!("{}/busy", server.uri()));
+        let started = std::time::Instant::now();
+        let response = DefaultFetcher::new()
+            .fetch(&request, &retry_options())
+            .await
+            .unwrap();
+        assert_eq!(response.status_code, 503);
+        assert_eq!(response.retry_after_seconds, Some(3600));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn zero_max_retry_wait_disables_waiting() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/busy"))
+            .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "1"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let options = FetchOptions {
+            max_retry_wait: Some(Duration::ZERO),
+            ..retry_options()
+        };
+        let request = FetchRequest::new(format!("{}/busy", server.uri()));
+        let response = DefaultFetcher::new()
+            .fetch(&request, &options)
+            .await
+            .unwrap();
+        assert_eq!(response.status_code, 429);
+        assert_eq!(response.retry_after_seconds, Some(1));
+    }
+
+    #[tokio::test]
+    async fn throttle_without_retry_after_is_not_retried() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/busy"))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let request = FetchRequest::new(format!("{}/busy", server.uri()));
+        let response = DefaultFetcher::new()
+            .fetch(&request, &retry_options())
+            .await
+            .unwrap();
+        assert_eq!(response.status_code, 503);
+        assert_eq!(response.retry_after_seconds, None);
     }
 
     async fn fetch_markdown_body(body: Vec<u8>, content_type: &str) -> String {

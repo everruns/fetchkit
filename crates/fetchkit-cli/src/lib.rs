@@ -557,6 +557,9 @@ pub fn format_md_with_frontmatter(response: &fetchkit::FetchResponse) -> String 
             output.push_str(&format!("suggested_next_action: {}\n", yaml_quote(action)));
         }
     }
+    if let Some(seconds) = response.retry_after_seconds {
+        output.push_str(&format!("retry_after_seconds: {}\n", seconds));
+    }
     if let Some(ref crawl) = response.crawl {
         output.push_str(&format!("crawl_pages: {}\n", crawl.pages.len()));
         if crawl.truncated.unwrap_or(false) {

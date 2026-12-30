@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Throttled fetches (429/503) wait out a short `Retry-After` (up to `max_retry_wait`, default 10 s; `ToolBuilder::max_retry_wait`) and ask once more. A longer wait is reported as `retry_after_seconds` on the response and in the CLI frontmatter.
+- A 4xx answer to `Accept: text/markdown` is asked once more with the HTML Accept, for sites and CDNs that refuse the Markdown Accept.
+
 ### Fixed
 
 - HTML character references decode like browsers: all 2,231 WHATWG named references (`&eacute;` was left as-is), legacy forms without `;` (`&copy 2026`), `&#146;`-style windows-1252 numbers, and references in attributes (`href="?a=1&amp;b=2"`). Text after a bare `&` is no longer dropped (`AT&T` came out as `AT&`).

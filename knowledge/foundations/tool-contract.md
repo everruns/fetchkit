@@ -118,6 +118,7 @@ Provide a builder to configure tool options, including:
   - `word_count: Option<u64>` (word count of final content)
   - `redirect_chain: Vec<String>` (URLs followed during redirects; empty if none)
   - `is_paywall: Option<bool>` (heuristic paywall signal; not guaranteed)
+  - `retry_after_seconds: Option<u64>` (a 429/503 `Retry-After` fetchkit did not wait out)
 - `PageMetadata`
   - `title: Option<String>` (from `<title>` or `og:title`)
   - `description: Option<String>` (from `<meta name="description">` or `og:description`)
@@ -319,6 +320,12 @@ By default, Fetchkit blocks connections to private/reserved IP ranges:
 
 - Always return `status_code` when HTTP response received.
 - 4xx/5xx are success responses (not tool errors).
+- Markdown fetches that get a 4xx (except 401/407/429) to `Accept: text/markdown` are
+  asked once more with the HTML Accept; the second answer is returned.
+- 429/503 with `Retry-After` (seconds or HTTP-date, counted from the response `Date`)
+  within `max_retry_wait` (default 10 s, `Duration::ZERO` disables) is slept and asked
+  once more. A longer wait is not slept: `retry_after_seconds` is set on the response.
+  Without `Retry-After` nothing is retried.
 
 #### HTML-to-Markdown
 
