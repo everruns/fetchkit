@@ -26,3 +26,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## WCXB scorer
+
+`scripts/bench/vendor/wcxb/evaluate.py` is the scorer of the Web Content Extraction
+Benchmark (https://github.com/Murrough-Foley/web-content-extraction-benchmark),
+Copyright (c) 2026 Murrough Foley, licensed under Creative Commons Attribution 4.0
+International (CC-BY-4.0); full text in `scripts/bench/vendor/wcxb/LICENSE`. It is used
+unchanged by the benchmark scripts only and is not part of any published crate. The
+benchmark pages and annotations are downloaded at run time and not redistributed.
