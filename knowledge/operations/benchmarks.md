@@ -32,9 +32,14 @@ against `scripts/bench/baseline.json`; throughput is recorded, never gated.
    annotated main content, `with` snippets (content that must appear) and
    `without` snippets (boilerplate that must not). Markdown is rendered and
    reduced to visible text first. `lost_half` counts pages with recall < 0.5,
-   the failure an agent can't recover from.
+   the failure an agent can't recover from. The same pages are the real-site
+   robustness corpus (no third-party HTML is committed): `empty` counts outputs
+   with under 40 visible characters, `markup_leaks` counts outputs where a tag,
+   comment or attribute (`class="`, `x-show="`, `onclick="`) appears outside code.
+   The leak check flags the pre-#218 attribute leaks (Alpine `x-data`, Shopify
+   attributes); the 1-2 left in the baseline are the pages' own visible text.
 4. **Gate**: any metric of any mode more than 0.005 below the baseline, or more
-   `lost_half` pages, fails. Improvements are recorded with `--write-baseline`
+   `lost_half`, `empty` or `markup_leaks` pages, fails. Improvements are recorded with `--write-baseline`
    in the same PR, never by CI.
 5. **Throughput**: in-process `HtmlProcessor` conversion (ms/page, MB/s, one
    thread) and end-to-end `Tool::execute` pages/s at concurrency 16 over

@@ -51,6 +51,22 @@ class WcxbBenchTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             wcxb.gate(lost, baseline)
 
+        leaky = {"modes": {m: dict(mode) for m in wcxb.MODES}}
+        leaky["modes"]["full"]["markup_leaks"] = 1
+        with self.assertRaises(SystemExit):
+            wcxb.gate(leaky, baseline)
+        empty = {"modes": {m: dict(mode) for m in wcxb.MODES}}
+        empty["modes"]["agent"]["empty"] = 1
+        with self.assertRaises(SystemExit):
+            wcxb.gate(empty, baseline)
+
+    def test_markup_leak_ignores_code(self):
+        self.assertIsNone(wcxb.markup_leak("Use `<div class=\"x\">` and\n\n```html\n<script>x()</script>\n```\n"))
+        self.assertIsNotNone(wcxb.markup_leak('text b)go()" x-show="n'))
+        self.assertIsNotNone(wcxb.markup_leak("before <!-- hidden"))
+        self.assertIsNotNone(wcxb.markup_leak("a </div> b"))
+        self.assertIsNone(wcxb.markup_leak("x < 3 and a > b, [link](/x)"))
+
 
 if __name__ == "__main__":
     unittest.main()

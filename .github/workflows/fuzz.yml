@@ -1,0 +1,70 @@
+name: Fuzz
+
+# Nightly cargo-fuzz run of crates/fetchkit/fuzz (too slow for PRs). The target
+# checks oracles (determinism, bounded output, unrendered-prefix invariance), not
+# just "no panic". Crashes upload as artifacts; reproduce with
+#   cargo +nightly fuzz run html <artifact>   (from crates/fetchkit)
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: "Seconds to fuzz (positive integer)"
+        required: false
+        default: "600"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [html]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/fetchkit/fuzz
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Cache corpus
+        uses: actions/cache@v6
+        with:
+          path: crates/fetchkit/fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      - name: Run ${{ matrix.target }}
+        working-directory: crates/fetchkit
+        env:
+          TARGET: ${{ matrix.target }}
+          DURATION_INPUT: ${{ github.event.inputs.duration || '600' }}
+        run: |
+          # workflow_dispatch input: validate before it reaches the shell.
+          if ! [[ "$DURATION_INPUT" =~ ^[1-9][0-9]{0,4}$ ]]; then
+            echo "::error::duration must be a positive integer (max 5 digits), got: $DURATION_INPUT"
+            exit 1
+          fi
+          # New inputs go to the first (cached) dir; seeds are read-only.
+          mkdir -p "fuzz/corpus/$TARGET"
+          cargo +nightly fuzz run -O "$TARGET" "fuzz/corpus/$TARGET" "fuzz/seeds/$TARGET" -- \
+            -max_total_time="$DURATION_INPUT" -max_len=65536 -print_final_stats=1
+      - name: Upload crashes
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-crashes-${{ matrix.target }}
+          path: crates/fetchkit/fuzz/artifacts/${{ matrix.target }}
+          retention-days: 30

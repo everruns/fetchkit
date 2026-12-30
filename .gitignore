@@ -25,3 +25,8 @@ coverage/
 # Local development files
 .env
 local*
+# Fuzzing
+crates/fetchkit/fuzz/target/
+crates/fetchkit/fuzz/corpus/
+crates/fetchkit/fuzz/artifacts/
+crates/fetchkit/fuzz/coverage/
