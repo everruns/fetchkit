@@ -153,6 +153,11 @@ pub struct FetchRequest {
     /// CSS selectors of HTML elements to drop (e.g. `[".ads", "#comments"]`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclude_selectors: Option<Vec<String>>,
+
+    /// Extra request headers (e.g. `Authorization`, `Cookie`, `Accept-Language`), sent to
+    /// the request's origin only. See [`crate::headers`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<std::collections::BTreeMap<String, String>>,
 }
 
 impl FetchRequest {
@@ -204,6 +209,14 @@ impl FetchRequest {
     /// Set content focus mode ("full", "main", "readable", or "agent")
     pub fn content_focus(mut self, focus: impl Into<String>) -> Self {
         self.content_focus = Some(focus.into());
+        self
+    }
+
+    /// Add a request header, sent to the request's origin only.
+    pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers
+            .get_or_insert_with(Default::default)
+            .insert(name.into(), value.into());
         self
     }
 

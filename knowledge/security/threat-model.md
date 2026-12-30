@@ -238,6 +238,7 @@ expected outbound path.
 | TM-INPUT-009 | LocalFileSaver without base_dir allows arbitrary writes | Medium | Documented limitation; callers should always set base_dir in untrusted contexts | **ACCEPTED** |
 | TM-INPUT-010 | Invalid save destination triggers unnecessary network/body download | Low | Schema rejects blank strings; runtime calls `FileSaver::validate_path` before transport | MITIGATED |
 | TM-INPUT-011 | Crawled URLs choose file names under `crawl --out` (`../`, encoded slashes, dot files, huge paths) | Medium | Each segment percent-decoded then reduced to `[A-Za-z0-9._-]`, leading dots stripped, empty/`.`/`..` dropped, 80 chars per segment, 16 segments; query hashed. Symlinks the operator placed inside DIR are followed (operator-owned directory) | MITIGATED |
+| TM-INPUT-012 | Custom request headers: CRLF injection, request smuggling, credentials following a redirect off-site | High | Header names must be tokens, values free of control characters, framing/hop-by-hop/proxy/`Host`/signature headers refused before any request; custom headers dropped on a redirect to another origin (only `User-Agent`, `Accept`, `Accept-Language` kept) | MITIGATED |
 
 ### Mitigation Details
 

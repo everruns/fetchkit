@@ -351,3 +351,54 @@ async fn crawl_streams_json_lines_without_out() {
         1
     );
 }
+
+#[tokio::test]
+async fn fetch_several_urls_prints_json_lines_in_order() {
+    let transport = Arc::new(PageTransport {
+        calls: Mutex::new(Vec::new()),
+    });
+    let host = TestHost {
+        transport: Some(transport.clone()),
+        ..Default::default()
+    };
+    let args = [
+        "fetch",
+        "https://a.example/",
+        "https://b.example/",
+        "-o",
+        "json",
+        "-H",
+        "Accept-Language: uk",
+    ];
+    assert_eq!(run_with(&host, &args).await, 0, "{}", host.err());
+    let urls: Vec<String> = host
+        .out()
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["url"].to_string())
+        .collect();
+    assert_eq!(urls, ["\"https://a.example/\"", "\"https://b.example/\""]);
+    let calls = transport.calls.lock().unwrap().clone();
+    assert!(
+        calls.contains(&"https://a.example/".to_string()),
+        "{calls:?}"
+    );
+    assert!(
+        calls.contains(&"https://b.example/".to_string()),
+        "{calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn forbidden_header_is_refused_before_fetching() {
+    let transport = Arc::new(PageTransport {
+        calls: Mutex::new(Vec::new()),
+    });
+    let host = TestHost {
+        transport: Some(transport.clone()),
+        ..Default::default()
+    };
+    let args = ["fetch", "https://a.example/", "-H", "Host: internal"];
+    assert_eq!(run_with(&host, &args).await, 1);
+    assert!(host.err().contains("Invalid header"), "{}", host.err());
+    assert!(transport.calls.lock().unwrap().is_empty());
+}
