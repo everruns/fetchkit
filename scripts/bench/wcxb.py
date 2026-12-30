@@ -221,7 +221,7 @@ def gate(result, baseline):
             if now is not None and then is not None and now < then - TOLERANCE:
                 failures.append(f"{mode} {metric}: {now:.4f} < baseline {then:.4f}")
         for count in ["lost_half", "empty", "markup_leaks"]:
-            now, then = result["modes"][mode][count], baseline["modes"][mode].get(count, 0)
+            now, then = result["modes"][mode].get(count, 0), baseline["modes"][mode].get(count, 0)
             if now > then:
                 failures.append(f"{mode} {count}: {now} > baseline {then}")
     if failures:
