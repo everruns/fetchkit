@@ -314,3 +314,5 @@ cargo run -p webfetch-cli -- mcp
 ```
 
 Tests use `wiremock` for HTTP mocking (no real external network calls). See `knowledge/foundations/tool-contract.md` for test requirements.
+
+HTML converter changes: example tests are not enough. Converters read HTML only after `html_syntax::canonicalize`; never add a scanner that splits raw HTML itself. Behavior that depends on tag syntax also gets a generator case in `crates/fetchkit/tests/html_robustness.rs` (metamorphic + html5ever differential). The WCXB gate must show no new `empty` or `markup_leaks` pages. Fuzz locally with `cargo +nightly fuzz run html` from `crates/fetchkit`.
