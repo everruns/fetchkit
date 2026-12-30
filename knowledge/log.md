@@ -2,6 +2,7 @@
 
 ## 2026-12-30
 
+* **Agent probe cache**: every Markdown fetch sent ten HEAD probes to the page's origin, so a 1,478-page site took ~16,000 requests. `Tool` now caches probe results per origin (bounded, TTL, shared in-flight); new threat TM-DOS-013.
 * **TLS config reuse**: building a reqwest client per request rebuilt rustls' platform verifier, which reloads all system root certificates; with 10 agent probes per Markdown fetch that was ~46% of CPU per page (callgrind, firecrawl-blood saved-docs benchmark). The rustls config is now built once per process; clients stay per request (TM-NET-003) and session resumption is off.
 * **Raw text and comments**: the tag scanners read `<` inside JavaScript (`i<st.length`) as a tag start; the fake tag ate `</script>`, so the converter stayed in skip mode and returned empty Markdown for every docs.firecrawl.dev (Mintlify) page. Public converter entry points now strip comments and `script`/`style`/`iframe` raw text first (TM-CONV-001). Found by running firecrawl-blood's saved-docs benchmark.
 * **Map**: `map` lists a site's URLs from robots.txt sitemaps, `/llms.txt` and start-page links within the start host, honouring robots.txt (new `robots` module). Agents get it as `map: true`. Threats TM-SSRF-012, TM-DOS-012. Prompted by the Firecrawl surface comparison.

@@ -35,6 +35,11 @@ FetchKit combines these sources:
 The list is intentionally explicit. FetchKit does not enumerate the unbounded
 `/.well-known/` namespace. Probe requests use `HEAD`, run with bounded
 concurrency and a short timeout, and do not recurse into discovered resources.
+A `Tool` probes each site once and reuses the answer for 10 minutes (up to 256
+sites), so fetching many pages of one site sends one round of probes, not one per
+page. Change it with `ToolBuilder::agent_probe_ttl`; `Duration::ZERO` probes on
+every Markdown fetch. Library callers of `fetch_with_options` opt in by setting
+`FetchOptions::agent_probe_cache`.
 A probed resource is accepted only after a direct `2xx` response; redirects are
 not accepted as verification.
 

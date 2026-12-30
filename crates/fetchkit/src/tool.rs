@@ -12,6 +12,7 @@ use crate::documents::DocumentConversion;
 use crate::error::{FetchError, ToolError};
 use crate::fetchers::FetcherRegistry;
 use crate::file_saver::FileSaver;
+use crate::probe_cache::AgentProbeCache;
 use crate::transport::HttpTransport;
 use crate::types::{FetchRequest, FetchResponse};
 use futures::future::BoxFuture;
@@ -159,6 +160,8 @@ pub struct ToolBuilder {
     content_processors: Vec<Arc<dyn ContentProcessor>>,
     /// Longest Retry-After waited out. None => retry::DEFAULT_MAX_RETRY_WAIT.
     max_retry_wait: Option<std::time::Duration>,
+    /// How long agent-resource probes are cached per origin. None => 10 minutes.
+    agent_probe_ttl: Option<std::time::Duration>,
     /// Set by `hardened()`: remote document converters never run.
     deny_remote_conversion: bool,
 }
@@ -411,6 +414,14 @@ impl ToolBuilder {
         self
     }
 
+    /// How long the built tool reuses an origin's agent-resource probes (`/llms.txt`,
+    /// `/.well-known/...`) across fetches (default 10 minutes, up to 256 origins).
+    /// `Duration::ZERO` probes on every Markdown fetch.
+    pub fn agent_probe_ttl(mut self, ttl: std::time::Duration) -> Self {
+        self.agent_probe_ttl = Some(ttl);
+        self
+    }
+
     /// Apply a production-oriented hardening profile.
     ///
     /// This preset keeps private IP blocking enabled, ignores ambient proxy
@@ -459,6 +470,16 @@ impl ToolBuilder {
             document_conversion: self.resolved_document_conversion(),
             content_processors: self.content_processors.clone(),
             max_retry_wait: self.max_retry_wait,
+            agent_probe_cache: match self
+                .agent_probe_ttl
+                .unwrap_or(crate::probe_cache::DEFAULT_AGENT_PROBE_TTL)
+            {
+                ttl if ttl.is_zero() => None,
+                ttl => Some(AgentProbeCache::new(
+                    ttl,
+                    crate::probe_cache::DEFAULT_AGENT_PROBE_CAPACITY,
+                )),
+            },
         }
     }
 
@@ -539,6 +560,7 @@ pub struct Tool {
     document_conversion: Option<DocumentConversion>,
     content_processors: Vec<Arc<dyn ContentProcessor>>,
     max_retry_wait: Option<std::time::Duration>,
+    agent_probe_cache: Option<AgentProbeCache>,
 }
 
 // Manual Debug: `transport` is a trait object that does not implement Debug
@@ -768,6 +790,7 @@ impl Tool {
             document_conversion: self.document_conversion.clone(),
             content_processors: self.content_processors.clone(),
             max_retry_wait: self.max_retry_wait,
+            agent_probe_cache: self.agent_probe_cache.clone(),
         }
     }
 }
@@ -1480,6 +1503,21 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tower::Service;
+
+    #[test]
+    fn test_agent_probe_cache_on_by_default_and_off_with_zero_ttl() {
+        let tool = Tool::builder().build();
+        assert!(tool.build_options().agent_probe_cache.is_some());
+        let clone = tool.clone();
+        assert!(Arc::ptr_eq(
+            &tool.build_options().agent_probe_cache.unwrap().shared(),
+            &clone.build_options().agent_probe_cache.unwrap().shared()
+        ));
+        let off = Tool::builder()
+            .agent_probe_ttl(std::time::Duration::ZERO)
+            .build();
+        assert!(off.build_options().agent_probe_cache.is_none());
+    }
 
     #[test]
     fn test_tool_builder() {

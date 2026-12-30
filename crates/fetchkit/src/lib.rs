@@ -91,6 +91,7 @@ mod error;
 pub mod fetchers;
 pub mod file_saver;
 pub mod map;
+pub mod probe_cache;
 pub mod retry;
 pub mod robots;
 pub mod select;
@@ -122,6 +123,7 @@ pub use fetchers::{
     YouTubeFetcher,
 };
 pub use file_saver::{FileSaveError, FileSaver, LocalFileSaver, SaveResult};
+pub use probe_cache::AgentProbeCache;
 pub use tool::{
     Tool, ToolBuilder, ToolExecution, ToolImage, ToolOutput, ToolOutputMetadata, ToolService,
     ToolStatus,
