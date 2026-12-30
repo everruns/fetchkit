@@ -89,5 +89,8 @@ base64 = { workspace = true }
 sha2 = { workspace = true }
 rand = { workspace = true }
 mira-eval = "0.5"
+# HTML robustness tests: property generators and html5ever as the reference parser.
+proptest = "1"
+scraper = "0.27"
 # Builds in-memory DOCX/XLSX fixtures for document tests.
 zip = { workspace = true, features = ["deflate"] }

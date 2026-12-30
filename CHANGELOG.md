@@ -37,7 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `main`, `readable` and `agent` focus no longer return one card, post or teaser when the page's text lives elsewhere: a picked block holding under a quarter of the page's non-boilerplate words falls back to the wider page. Server-rendered forum bodies inside `<noscript>` (Discourse) are kept instead of dropped. On the 70-page WCXB slice, agent F1 0.628 to 0.656 and pages losing over half their content 6 to 2 (full: 3 to 1).
-
+- HTML attribute values holding `>` (`x-show="items.length > 0"`, `onclick="if(a>b)..."`, `title="a>b"`) no longer leak attribute text into Markdown and text output.
+- Text with a bare `<` (`x<3`, `a < b`) is kept instead of being dropped up to the next `>`; `<title>` and `<textarea>` text containing `<` survives too.
+- Comments closed with `--!>`, bogus comments (`<! ... >`, `<? ... >`) and tags cut off at end of input are handled like browsers; a `--!>` comment no longer hides the rest of the page.
+- `<br/>` and `<hr/>` written without a space now break lines; block elements opened after inline text (`<span>a</span><p>b</p>`) start a new paragraph instead of gluing words (`ab`); `html_to_text` breaks lines at all block elements and separates table cells.
+- Attribute lookups match whole names: `class` no longer picks up `data-class`, `href` no longer picks up `data-href`.
 - Pages whose inline JavaScript or CSS contains `<` (`for(i=0;i<st.length;i++)`) no longer convert to empty Markdown: script, style and iframe bodies are raw text, and comments are dropped whole even when they hold `>`. Every docs.firecrawl.dev page (Mintlify) came back empty before.
 - Layout tables (page grids, single-row headers, nested tables) are written as their content instead of as broken Markdown tables; a table inside a cell no longer ends the outer cell early.
 - HTML character references decode like browsers: all 2,231 WHATWG named references (`&eacute;` was left as-is), legacy forms without `;` (`&copy 2026`), `&#146;`-style windows-1252 numbers, and references in attributes (`href="?a=1&amp;b=2"`). Text after a bare `&` is no longer dropped (`AT&T` came out as `AT&`).

@@ -534,7 +534,11 @@ impl ContentSelection {
 
     /// The HTML with the selection applied.
     pub fn apply(&self, html: &str) -> String {
-        select_html(html, &self.include, &self.exclude)
+        select_html(
+            &crate::html_syntax::canonicalize(html),
+            &self.include,
+            &self.exclude,
+        )
     }
 }
 

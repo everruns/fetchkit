@@ -3,218 +3,17 @@
 //   (Copyright (c) 2025 Steph Ango, MIT): https://github.com/kepano/defuddle
 // - Fetchkit's established behavior wins on conflicts; keep the implementation native
 //   and dependency-light rather than embedding a JavaScript runtime.
-// - Every public entry point first runs `strip_raw_text`: comments and the raw
-//   text of script/style/iframe never reach the hand-written tag scanners. JS
-//   like `i<st.length` otherwise opened a fake tag that swallowed `</script>`,
-//   leaving the scanner in skip mode for the rest of the page (empty output on
-//   Mintlify/Next.js docs). Mirrors the HTML spec's raw-text and comment states.
+// - Every public entry point first runs `html_syntax::canonicalize`, so the
+//   hand-written scanners below only see spec-tokenized input: no comments or raw
+//   text, no stray `<` in text, no `<`/`>` inside attribute values. JS like
+//   `i<st.length` otherwise opened a fake tag that swallowed `</script>` (empty
+//   output on Mintlify/Next.js docs); `x-show="n > 0"` leaked attribute text.
 //! HTML conversion utilities
 
+use crate::html_syntax::canonicalize;
 use crate::types::{AgentResource, PageLink, PageMetadata};
-use std::borrow::Cow;
 use std::collections::HashMap;
 use url::Url;
-
-/// Elements whose content is raw text in HTML: no tags inside, ends only at the
-/// matching close tag. All are dropped from output anyway.
-const RAW_TEXT_ELEMENTS: [&str; 3] = ["script", "style", "iframe"];
-
-/// Remove comments and raw-text elements (script, style, iframe) before tag
-/// scanning. Returns the input unchanged when it holds none. Linear time.
-fn strip_raw_text(html: &str) -> Cow<'_, str> {
-    let bytes = html.as_bytes();
-    let mut out: Option<String> = None;
-    let mut copied = 0;
-    let mut i = 0;
-    // Next `</noscript` close, cached so many unclosed opens stay linear.
-    let mut noscript_close: Option<Option<(usize, usize)>> = None;
-    // End of a kept <noscript> body: opens nested in it are dropped as bare tags,
-    // so a body is judged once (no quadratic rescans).
-    let mut kept_until = 0;
-    while let Some(off) = bytes[i..].iter().position(|&b| b == b'<') {
-        let start = i + off;
-        let rest = &bytes[start + 1..];
-        if starts_with_tag_name(rest, "noscript") {
-            // A server-rendered page body inside <noscript> (Discourse forums) is
-            // what a client without JavaScript shows: keep its body, still
-            // scanned here for scripts and comments (no recursion). Short notices
-            // ("enable JavaScript") and tracking pixels go whole.
-            let body_start = find_ascii(bytes, start, b">").map_or(bytes.len(), |p| p + 1);
-            if start < kept_until {
-                let buf = out.get_or_insert_with(|| String::with_capacity(html.len()));
-                buf.push_str(&html[copied..start]);
-                copied = body_start;
-                i = body_start;
-                if i >= bytes.len() {
-                    break;
-                }
-                continue;
-            }
-            let close = match noscript_close {
-                Some(Some((close_start, _))) if close_start >= body_start => {
-                    noscript_close.unwrap()
-                }
-                Some(None) => None,
-                _ => {
-                    let found = raw_text_close(bytes, body_start, "noscript");
-                    noscript_close = Some(found);
-                    found
-                }
-            };
-            let body_end = close.map_or(bytes.len(), |(close_start, _)| close_start);
-            let buf = out.get_or_insert_with(|| String::with_capacity(html.len()));
-            buf.push_str(&html[copied..start]);
-            let inner = &html[body_start.min(body_end)..body_end];
-            let next = if is_substantial_noscript(inner) {
-                kept_until = body_end;
-                body_start
-            } else {
-                close.map_or(bytes.len(), |(_, end)| end)
-            };
-            copied = next;
-            i = next;
-            if i >= bytes.len() {
-                break;
-            }
-            continue;
-        }
-        if starts_with_close_tag(rest, "noscript") {
-            // Close of a kept <noscript> body: drop the stray tag.
-            let end = find_ascii(bytes, start, b">").map_or(bytes.len(), |p| p + 1);
-            let buf = out.get_or_insert_with(|| String::with_capacity(html.len()));
-            buf.push_str(&html[copied..start]);
-            copied = end;
-            i = end;
-            if i >= bytes.len() {
-                break;
-            }
-            continue;
-        }
-        let end = if rest.starts_with(b"!--") {
-            // Comment: runs to `-->` or end of input (`<!-->` and `<!--->` are empty comments).
-            let body = start + 4;
-            if bytes[body..].starts_with(b">") {
-                Some(body + 1)
-            } else if bytes[body..].starts_with(b"->") {
-                Some(body + 2)
-            } else {
-                Some(find_ascii(bytes, body, b"-->").map_or(bytes.len(), |p| p + 3))
-            }
-        } else {
-            RAW_TEXT_ELEMENTS
-                .iter()
-                .find(|name| starts_with_tag_name(rest, name))
-                .map(|name| raw_text_end(bytes, start + 1 + name.len(), name))
-        };
-        match end {
-            Some(end) => {
-                let buf = out.get_or_insert_with(|| String::with_capacity(html.len()));
-                buf.push_str(&html[copied..start]);
-                copied = end;
-                i = end;
-            }
-            None => i = start + 1,
-        }
-        if i >= bytes.len() {
-            break;
-        }
-    }
-    match out {
-        Some(mut buf) => {
-            buf.push_str(&html[copied.min(html.len())..]);
-            Cow::Owned(buf)
-        }
-        None => Cow::Borrowed(html),
-    }
-}
-
-/// `rest` starts with `name` (ASCII case-insensitive) followed by a tag-name terminator.
-fn starts_with_tag_name(rest: &[u8], name: &str) -> bool {
-    rest.len() >= name.len()
-        && rest[..name.len()].eq_ignore_ascii_case(name.as_bytes())
-        && rest
-            .get(name.len())
-            .is_none_or(|&b| b == b'>' || b == b'/' || b.is_ascii_whitespace())
-}
-
-/// End (exclusive) of a raw-text element whose name ends at `from`: past the `>`
-/// of its `</name` close tag, or end of input when unclosed.
-fn raw_text_end(bytes: &[u8], from: usize, name: &str) -> usize {
-    raw_text_close(bytes, from, name).map_or(bytes.len(), |(_, end)| end)
-}
-
-/// Start of the `</name` close tag at or after `from`, and the end past its `>`.
-fn raw_text_close(bytes: &[u8], from: usize, name: &str) -> Option<(usize, usize)> {
-    let mut i = from;
-    while let Some(p) = find_ascii(bytes, i, b"</") {
-        if starts_with_tag_name(&bytes[p + 2..], name) {
-            let end = find_ascii(bytes, p + 2 + name.len(), b">").map_or(bytes.len(), |q| q + 1);
-            return Some((p, end));
-        }
-        i = p + 2;
-    }
-    None
-}
-
-/// Words of text a `<noscript>` must hold, in block markup, to count as page content.
-const MIN_NOSCRIPT_CONTENT_WORDS: usize = 50;
-
-/// Cheap, non-recursive test: block markup plus enough words outside tags.
-fn is_substantial_noscript(inner: &str) -> bool {
-    let bytes = inner.as_bytes();
-    let has_blocks = ["p", "div", "article", "h1", "h2", "h3", "li", "table"]
-        .iter()
-        .any(|tag| {
-            let mut i = 0;
-            while let Some(p) = find_ascii(bytes, i, b"<") {
-                if starts_with_tag_name(&bytes[p + 1..], tag) {
-                    return true;
-                }
-                i = p + 1;
-            }
-            false
-        });
-    if !has_blocks {
-        return false;
-    }
-    count_text_words(bytes, MIN_NOSCRIPT_CONTENT_WORDS) >= MIN_NOSCRIPT_CONTENT_WORDS
-}
-
-/// Whitespace-separated words outside `<...>` tags, stopping at `cap`.
-fn count_text_words(bytes: &[u8], cap: usize) -> usize {
-    let (mut words, mut in_tag, mut in_word) = (0usize, false, false);
-    for &b in bytes {
-        match b {
-            b'<' => (in_tag, in_word) = (true, false),
-            b'>' => in_tag = false,
-            _ if in_tag => {}
-            _ if b.is_ascii_whitespace() => in_word = false,
-            _ => {
-                if !in_word {
-                    words += 1;
-                    if words >= cap {
-                        return words;
-                    }
-                }
-                in_word = true;
-            }
-        }
-    }
-    words
-}
-
-/// `</name` followed by a tag-name boundary.
-fn starts_with_close_tag(rest: &[u8], name: &str) -> bool {
-    rest.first() == Some(&b'/') && starts_with_tag_name(&rest[1..], name)
-}
-
-fn find_ascii(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
-    bytes
-        .get(from..)?
-        .windows(needle.len())
-        .position(|w| w == needle)
-        .map(|p| from + p)
-}
 
 /// Converts HTML into Markdown independently of retrieval and content extraction.
 pub trait HtmlToMarkdownConverter: Send + Sync {
@@ -297,7 +96,7 @@ pub fn html_to_markdown_with_base_url(html: &str, base_url: &str) -> String {
 }
 
 fn html_to_markdown_inner(html: &str, base_url: Option<&Url>) -> String {
-    let html = &*strip_raw_text(html);
+    let html = &*canonicalize(html);
     html_to_markdown_at_depth(html, base_url, 0)
 }
 
@@ -365,7 +164,7 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
 
             // THREAT[TM-CONV-001]: Strip script/style/iframe/svg to prevent injection
             let skip_tags = [
-                "head", "script", "style", "noscript", "iframe", "svg", "template",
+                "head", "title", "script", "style", "noscript", "iframe", "svg", "template",
             ];
             if skip_tags.contains(&tag_name) {
                 if is_closing {
@@ -542,10 +341,11 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
                         output.push_str("\n\n");
                     }
                 }
-                "p" | "div" | "section" | "article" | "main" | "header" | "footer"
-                    if is_closing =>
-                {
-                    output.push_str("\n\n");
+                "p" | "div" | "section" | "article" | "main" | "header" | "footer" => {
+                    // A block opening after inline text starts a new paragraph.
+                    if is_closing || ends_with_inline_text(&output) {
+                        output.push_str("\n\n");
+                    }
                 }
                 "br" => {
                     output.push('\n');
@@ -807,6 +607,18 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
     }
 
     clean_markdown_whitespace(&output)
+}
+
+/// The last output line holds text, not just a list or quote marker.
+fn ends_with_inline_text(output: &str) -> bool {
+    let line = output.rsplit('\n').next().unwrap_or("").trim();
+    let marker = line == "-"
+        || line == "*"
+        || line.chars().all(|c| c == '>' || c == ' ')
+        || line
+            .strip_suffix('.')
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    !line.is_empty() && !marker
 }
 
 fn clean_markdown_whitespace(markdown: &str) -> String {
@@ -1247,7 +1059,7 @@ fn render_table(rows: &[Vec<String>], output: &mut String) {
 /// assert!(text.contains("Paragraph with & entity"));
 /// ```
 pub fn html_to_text(html: &str) -> String {
-    let html = &*strip_raw_text(html);
+    let html = &*canonicalize(html);
     let mut output = String::new();
     let mut in_skip_element = 0;
     let mut skip_elements: Vec<String> = Vec::new();
@@ -1295,17 +1107,15 @@ pub fn html_to_text(html: &str) -> String {
                 continue;
             }
 
-            // Handle newline-inducing elements
-            let newline_tags = [
-                "p", "div", "br", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr",
-            ];
-            if newline_tags.contains(&tag_name) && (is_closing || tag_name == "br") {
-                output.push('\n');
-            } else if newline_tags.contains(&tag_name) && !is_closing {
-                // Opening tags like h1-h6, p, etc. also add newline
-                if matches!(tag_name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p") {
+            // Block boundaries become line breaks, cells become spaces, so words of
+            // neighbouring elements never run together.
+            if TEXT_BLOCK_TAGS.contains(&tag_name) {
+                let breaks_always = is_closing || tag_name == "br" || tag_name == "hr";
+                if breaks_always || (!output.is_empty() && !output.ends_with('\n')) {
                     output.push('\n');
                 }
+            } else if is_closing && matches!(tag_name, "td" | "th") {
+                output.push(' ');
             }
         } else if in_skip_element == 0 {
             // Text content
@@ -1317,39 +1127,50 @@ pub fn html_to_text(html: &str) -> String {
     clean_whitespace(&output)
 }
 
+/// Elements that break lines in `html_to_text`.
+const TEXT_BLOCK_TAGS: [&str; 33] = [
+    "p",
+    "div",
+    "br",
+    "hr",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "li",
+    "tr",
+    "ul",
+    "ol",
+    "dl",
+    "dt",
+    "dd",
+    "blockquote",
+    "pre",
+    "section",
+    "article",
+    "main",
+    "header",
+    "footer",
+    "nav",
+    "aside",
+    "figure",
+    "figcaption",
+    "table",
+    "caption",
+    "details",
+    "summary",
+    "address",
+];
+
 /// Extract attribute value from tag
 fn extract_attribute(tag: &str, attr: &str) -> Option<String> {
     extract_raw_attribute(tag, attr).map(|value| decode_attribute_entities(&value))
 }
 
 fn extract_raw_attribute(tag: &str, attr: &str) -> Option<String> {
-    let pattern = format!("{}=", attr);
-    let start = tag.char_indices().find_map(|(idx, _)| {
-        tag.get(idx..idx + pattern.len())
-            .filter(|candidate| candidate.eq_ignore_ascii_case(&pattern))
-            .map(|_| idx)
-    });
-
-    if let Some(start) = start {
-        let rest = &tag[start + pattern.len()..];
-        let rest = rest.trim_start();
-
-        if let Some(rest) = rest.strip_prefix('"') {
-            if let Some(end) = rest.find('"') {
-                return Some(rest[..end].to_string());
-            }
-        } else if let Some(rest) = rest.strip_prefix('\'') {
-            if let Some(end) = rest.find('\'') {
-                return Some(rest[..end].to_string());
-            }
-        } else {
-            let end = rest
-                .find(|c: char| c.is_whitespace() || c == '>')
-                .unwrap_or(rest.len());
-            return Some(rest[..end].to_string());
-        }
-    }
-    None
+    crate::html_syntax::tag_attribute(tag, attr).map(str::to_string)
 }
 
 /// Text that one character of input, or one character reference, stands for.
@@ -1601,7 +1422,7 @@ pub fn filter_excessive_newlines(s: &str) -> String {
 pub fn extract_metadata(html: &str) -> PageMetadata {
     // JSON-LD lives in script bodies, so read it before they are stripped.
     let json_ld = extract_json_ld(html);
-    let html = &*strip_raw_text(html);
+    let html = &*canonicalize(html);
     let mut meta = PageMetadata::default();
     let mut chars = html.chars().peekable();
     let mut in_title = false;
@@ -1763,7 +1584,7 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
 /// Second pass specifically for heading extraction (cheap — headings are sparse).
 /// Called after the main metadata extraction to keep the main function clean.
 pub fn extract_headings(html: &str) -> Vec<String> {
-    let html = &*strip_raw_text(html);
+    let html = &*canonicalize(html);
     let mut headings = Vec::new();
     let mut chars = html.chars().peekable();
     let mut in_heading: Option<u8> = None; // heading level 1-6
@@ -2174,7 +1995,7 @@ fn apply_json_ld(meta: &mut PageMetadata, blocks: Vec<serde_json::Value>) {
 /// assert!(!result.contains("Footer"));
 /// ```
 pub fn strip_boilerplate(html: &str) -> String {
-    let html = &*strip_raw_text(html);
+    let html = &*canonicalize(html);
     // Strategy: if <main> or <article> exists, extract just that content.
     // Otherwise, strip known boilerplate elements.
 
@@ -2198,7 +2019,7 @@ pub fn strip_boilerplate(html: &str) -> String {
 /// penalizes link-heavy or boilerplate-looking blocks, and returns `None` when
 /// confidence is too low so callers can fall back to the existing main/full modes.
 pub fn extract_readable_content(html: &str) -> Option<String> {
-    let html = &*strip_raw_text(html);
+    let html = &*canonicalize(html);
     let best = collect_best_readable_candidate(html)
         .filter(|candidate| candidate.word_count >= 20)
         .filter(|candidate| candidate.score >= 100)?;
@@ -2216,7 +2037,7 @@ const MIN_FOCUS_TEXT_SHARE: f64 = 0.25;
 
 /// Words outside tags (input already has raw-text elements stripped).
 fn text_words(html: &str) -> usize {
-    count_text_words(html.as_bytes(), usize::MAX)
+    crate::html_syntax::count_text_words(html.as_bytes(), usize::MAX)
 }
 
 fn holds_enough_text(region: &str, whole: &str) -> bool {
@@ -2870,11 +2691,48 @@ mod tests {
     }
 
     #[test]
-    fn test_strip_raw_text_borrows_when_nothing_to_strip() {
-        assert!(matches!(strip_raw_text("<p>plain</p>"), Cow::Borrowed(_)));
-        assert!(matches!(strip_raw_text("a < b <"), Cow::Borrowed(_)));
-        // Multi-byte text around stripped regions stays intact.
-        assert_eq!(strip_raw_text("é<script>ü</script>ß"), "éß");
+    fn test_attribute_angle_brackets_do_not_leak() {
+        let html = r#"<div x-show="items.length > 0" onclick="if(a>b)go()"><a href="/x" title="a>b">link</a></div><img alt='1 > 0' src="/i.png"><p>after</p>"#;
+        let md = html_to_markdown(html);
+        assert!(md.contains("[link](/x \"a>b\")"), "{md}");
+        assert!(
+            md.contains("after") && !md.contains("go()") && !md.contains("0'"),
+            "{md}"
+        );
+        assert!(!html_to_text(html).contains("go()"));
+    }
+
+    #[test]
+    fn test_bare_less_than_in_text_is_kept() {
+        assert_eq!(
+            html_to_markdown("<p>x<3 and a < b</p>").trim(),
+            "x<3 and a < b"
+        );
+        assert_eq!(
+            extract_metadata("<title>a < b</title>").title.as_deref(),
+            Some("a < b")
+        );
+    }
+
+    #[test]
+    fn test_blocks_after_inline_text_are_separated() {
+        assert_eq!(html_to_markdown("<span>a</span><p>b</p>"), "a\n\nb");
+        assert_eq!(html_to_markdown("<p>a<br/>b</p>"), "a\nb");
+        assert_eq!(html_to_text("<blockquote>a</blockquote>b"), "a\nb");
+        assert_eq!(
+            html_to_text("<table><tr><td>a</td><td>b</td></tr></table>"),
+            "a b"
+        );
+        assert_eq!(
+            html_to_markdown("<ul><li><p>one</p></li></ul>").trim(),
+            "- one"
+        );
+    }
+
+    #[test]
+    fn test_attribute_lookup_ignores_prefixed_names() {
+        let md = html_to_markdown(r#"<a data-href="/wrong" href="/right">x</a>"#);
+        assert_eq!(md, "[x](/right)");
     }
 
     #[test]
