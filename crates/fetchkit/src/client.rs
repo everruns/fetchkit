@@ -62,6 +62,9 @@ pub struct FetchOptions {
     /// Document (PDF, Office) conversion config. `None` uses
     /// [`DocumentConversion::default`]: built-in local converters only.
     pub document_conversion: Option<DocumentConversion>,
+    /// Longest `Retry-After` on a 429/503 that a fetch waits out before asking once more.
+    /// `None` uses [`crate::retry::DEFAULT_MAX_RETRY_WAIT`]; `Some(Duration::ZERO)` never waits.
+    pub max_retry_wait: Option<std::time::Duration>,
     /// Custom content processors, consulted before the built-in ones.
     pub content_processors: Vec<Arc<dyn ContentProcessor>>,
 }

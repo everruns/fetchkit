@@ -157,6 +157,8 @@ pub struct ToolBuilder {
     document_conversion: Option<DocumentConversion>,
     /// Custom content processors, consulted before built-in ones.
     content_processors: Vec<Arc<dyn ContentProcessor>>,
+    /// Longest Retry-After waited out. None => retry::DEFAULT_MAX_RETRY_WAIT.
+    max_retry_wait: Option<std::time::Duration>,
     /// Set by `hardened()`: remote document converters never run.
     deny_remote_conversion: bool,
 }
@@ -401,6 +403,14 @@ impl ToolBuilder {
         self
     }
 
+    /// Longest `Retry-After` on a 429/503 that a fetch waits out before asking once more
+    /// (default 10 s). `Duration::ZERO` never waits; the response then carries
+    /// `retry_after_seconds`.
+    pub fn max_retry_wait(mut self, wait: std::time::Duration) -> Self {
+        self.max_retry_wait = Some(wait);
+        self
+    }
+
     /// Apply a production-oriented hardening profile.
     ///
     /// This preset keeps private IP blocking enabled, ignores ambient proxy
@@ -448,6 +458,7 @@ impl ToolBuilder {
             transport: self.transport.clone(),
             document_conversion: self.resolved_document_conversion(),
             content_processors: self.content_processors.clone(),
+            max_retry_wait: self.max_retry_wait,
         }
     }
 
@@ -527,6 +538,7 @@ pub struct Tool {
     transport: Option<Arc<dyn HttpTransport>>,
     document_conversion: Option<DocumentConversion>,
     content_processors: Vec<Arc<dyn ContentProcessor>>,
+    max_retry_wait: Option<std::time::Duration>,
 }
 
 // Manual Debug: `transport` is a trait object that does not implement Debug
@@ -747,6 +759,7 @@ impl Tool {
             transport: self.transport.clone(),
             document_conversion: self.document_conversion.clone(),
             content_processors: self.content_processors.clone(),
+            max_retry_wait: self.max_retry_wait,
         }
     }
 }

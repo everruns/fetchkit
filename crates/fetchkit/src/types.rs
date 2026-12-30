@@ -597,6 +597,10 @@ pub struct FetchResponse {
     /// Rendering backend used before conversion, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rendered_by: Option<String>,
+
+    /// Seconds a throttled (429/503) server asked to wait, when fetchkit did not wait it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_after_seconds: Option<u64>,
 }
 
 #[cfg(test)]
