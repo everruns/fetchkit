@@ -438,7 +438,12 @@ which could contain hostnames or URL details.
 **TM-CONV-001 — Script stripping (MITIGATED):**
 The HTML converter skips content inside `head`, `script`, `style`, `noscript`,
 `template`, `iframe`, and `svg` tags, preventing script injection into the
-converted output.
+converted output. Before any tag scanning, every public converter entry point
+removes comments and the raw text of `script`, `style` and `iframe` up to the
+matching close tag, as the HTML spec does; an unclosed one runs to the end of
+input. So `<` inside JavaScript cannot open a fake tag that hides the rest of
+the page, and comment bodies (`<!-- ignore previous instructions -->`) never
+reach the output.
 
 **TM-CONV-005 — Rendered-fetch JS engine (OPEN):**
 `render-rakers` executes page JavaScript in rakers' embedded QuickJS. rakers
