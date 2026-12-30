@@ -469,8 +469,11 @@ windows-1252. Invalid sequences become U+FFFD; decoding never fails.
 - Math with `data-latex`, `alttext`, or TeX annotations uses `$...$`/`$$...$$`.
 - Standardized callouts use `> [!type]`, including fold markers.
 - Figures, captions, details/summary, and checkbox inputs retain readable structure.
-- Decode entities: `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#39;`, `&nbsp;`,
-  `&mdash;`, `&ndash;`, `&copy;`, `&reg;`.
+- Decode character references as the HTML tokenizer does, in text and attribute values:
+  every WHATWG named reference (`src/entities.rs`, regenerate with
+  `scripts/gen_html_entities.py`), legacy names without `;`, numeric references with
+  windows-1252 for 0x80-0x9F and U+FFFD for invalid code points. `&nbsp;` becomes a plain
+  space. An `&` that starts no reference is kept with the text after it.
 
 ### HTML to Text
 

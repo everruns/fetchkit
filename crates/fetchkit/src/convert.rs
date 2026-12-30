@@ -529,26 +529,26 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
             let decoded = decode_entity(c, &mut chars);
 
             if let Some(capture) = &mut callout_capture {
-                capture.html.push(decoded);
+                decoded.push_to(&mut capture.html);
             } else if let Some(capture) = &mut math_capture {
-                capture.text.push(decoded);
+                decoded.push_to(&mut capture.text);
                 if capture.in_annotation {
-                    capture.annotation.push(decoded);
+                    decoded.push_to(&mut capture.annotation);
                 }
             } else if in_pre {
-                pre_buffer.push(decoded);
+                decoded.push_to(&mut pre_buffer);
             } else if let Some(code) = &mut inline_code_buffer {
-                code.push(decoded);
+                decoded.push_to(code);
             } else if footnote_reference || skip_backlink {
                 continue;
             } else if in_cell {
-                cell_buf.push(decoded);
+                decoded.push_to(&mut cell_buf);
             } else if in_table {
                 // Ignore text outside cells but inside table
             } else if in_blockquote && decoded == '\n' {
                 output.push_str("\n> ");
             } else {
-                output.push(decoded);
+                decoded.push_to(&mut output);
             }
         }
     }
@@ -942,7 +942,7 @@ pub fn html_to_text(html: &str) -> String {
         } else if in_skip_element == 0 {
             // Text content
             let decoded = decode_entity(c, &mut chars);
-            output.push(decoded);
+            decoded.push_to(&mut output);
         }
     }
 
@@ -951,6 +951,10 @@ pub fn html_to_text(html: &str) -> String {
 
 /// Extract attribute value from tag
 fn extract_attribute(tag: &str, attr: &str) -> Option<String> {
+    extract_raw_attribute(tag, attr).map(|value| decode_attribute_entities(&value))
+}
+
+fn extract_raw_attribute(tag: &str, attr: &str) -> Option<String> {
     let pattern = format!("{}=", attr);
     let start = tag.char_indices().find_map(|(idx, _)| {
         tag.get(idx..idx + pattern.len())
@@ -980,85 +984,165 @@ fn extract_attribute(tag: &str, attr: &str) -> Option<String> {
     None
 }
 
-/// Decode HTML entity starting from ampersand
-// THREAT[TM-CONV-004]: Limited named-entity set; rejects long/unknown sequences
-fn decode_entity(c: char, chars: &mut std::iter::Peekable<std::str::Chars>) -> char {
+/// Text that one character of input, or one character reference, stands for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Decoded {
+    Char(char),
+    Str(&'static str),
+}
+
+impl Decoded {
+    fn push_to(self, out: &mut String) {
+        match self {
+            Decoded::Char(c) => out.push(c),
+            Decoded::Str(s) => out.push_str(s),
+        }
+    }
+}
+
+impl PartialEq<char> for Decoded {
+    fn eq(&self, other: &char) -> bool {
+        *self == Decoded::Char(*other)
+    }
+}
+
+/// Longest named reference (`CounterClockwiseContourIntegral`).
+const MAX_ENTITY_NAME: usize = 32;
+
+/// Decode a character reference starting at `c` == `&`, as the HTML tokenizer does in text:
+/// every WHATWG named reference, legacy names without `;` (`&copy 2026`), and numeric
+/// references with windows-1252 remapping of 0x80-0x9F (`&#146;`).
+///
+/// Nothing is consumed when the text after `&` is not a reference, so `AT&T` stays intact.
+// THREAT[TM-CONV-004]: Bounded lookahead (MAX_ENTITY_NAME); invalid numeric code points
+// become U+FFFD; no recursive expansion.
+fn decode_entity(c: char, chars: &mut std::iter::Peekable<std::str::Chars>) -> Decoded {
     if c != '&' {
-        return c;
+        return Decoded::Char(c);
     }
-
-    let mut entity = String::new();
-    while let Some(&next) = chars.peek() {
-        if next == ';' {
-            chars.next();
-            break;
-        }
-        if next.is_whitespace() || entity.len() > 10 {
-            // Not a valid entity
-            return '&';
-        }
-        entity.push(chars.next().unwrap());
-    }
-
-    match entity.as_str() {
-        "amp" => '&',
-        "lt" => '<',
-        "gt" => '>',
-        "quot" => '"',
-        "apos" | "#39" => '\'',
-        "nbsp" => ' ',
-        "mdash" => '—',
-        "ndash" => '–',
-        "copy" => '©',
-        "reg" => '®',
-        "trade" => '™',
-        "bull" => '•',
-        "hellip" => '…',
-        "laquo" => '«',
-        "raquo" => '»',
-        "lsquo" => '\u{2018}',
-        "rsquo" => '\u{2019}',
-        "ldquo" => '\u{201C}',
-        "rdquo" => '\u{201D}',
-        "euro" => '€',
-        "pound" => '£',
-        "yen" => '¥',
-        "cent" => '¢',
-        "deg" => '°',
-        "micro" => 'µ',
-        "para" => '¶',
-        "sect" => '§',
-        "middot" => '·',
-        "times" => '×',
-        "divide" => '÷',
-        "plusmn" => '±',
-        "frac12" => '½',
-        "frac14" => '¼',
-        "frac34" => '¾',
-        "larr" => '←',
-        "rarr" => '→',
-        "uarr" => '↑',
-        "darr" => '↓',
-        _ => {
-            // Check for numeric entities
-            if let Some(num_str) = entity.strip_prefix('#') {
-                if let Some(stripped) = num_str.strip_prefix('x') {
-                    // Hex entity
-                    if let Ok(code) = u32::from_str_radix(stripped, 16) {
-                        if let Some(ch) = char::from_u32(code) {
-                            return ch;
-                        }
-                    }
-                } else if let Ok(code) = num_str.parse::<u32>() {
-                    if let Some(ch) = char::from_u32(code) {
-                        return ch;
-                    }
-                }
+    let rest = chars.clone().collect_while_ascii(MAX_ENTITY_NAME + 2);
+    match decode_reference(&rest, false) {
+        Some((decoded, consumed)) => {
+            for _ in 0..consumed {
+                chars.next();
             }
-            // Unknown entity - return original
-            '&'
+            // Markdown has no use for no-break spaces; keep them plain as before.
+            if decoded == Decoded::Str("\u{a0}") {
+                Decoded::Char(' ')
+            } else {
+                decoded
+            }
+        }
+        None => Decoded::Char('&'),
+    }
+}
+
+trait CollectAscii {
+    fn collect_while_ascii(self, limit: usize) -> String;
+}
+
+impl<I: Iterator<Item = char>> CollectAscii for I {
+    /// Up to `limit` ASCII characters; a reference never holds anything else.
+    fn collect_while_ascii(self, limit: usize) -> String {
+        self.take(limit).take_while(|c| c.is_ascii()).collect()
+    }
+}
+
+/// Decode the reference at the start of `rest` (the text after `&`). Returns what it stands for
+/// and how many characters of `rest` it used.
+fn decode_reference(rest: &str, in_attribute: bool) -> Option<(Decoded, usize)> {
+    if let Some(num) = rest.strip_prefix('#') {
+        let (digits, radix, prefix) = match num.strip_prefix(['x', 'X']) {
+            Some(hex) => (hex, 16, 2),
+            None => (num, 10, 1),
+        };
+        let len = digits
+            .bytes()
+            .take_while(|b| (*b as char).is_digit(radix))
+            .count();
+        if len == 0 {
+            return None;
+        }
+        let code = digits[..len]
+            .chars()
+            .try_fold(0u32, |acc, d| {
+                acc.checked_mul(radix)?.checked_add(d.to_digit(radix)?)
+            })
+            .unwrap_or(u32::MAX);
+        let semicolon = usize::from(digits[len..].starts_with(';'));
+        return Some((numeric_reference(code), prefix + len + semicolon));
+    }
+
+    let name_len = rest
+        .bytes()
+        .take(MAX_ENTITY_NAME + 1)
+        .take_while(u8::is_ascii_alphanumeric)
+        .count();
+    if name_len == 0 {
+        return None;
+    }
+    let name = &rest[..name_len];
+    if rest[name_len..].starts_with(';') {
+        if let Ok(i) = crate::entities::NAMED.binary_search_by(|(n, _)| (*n).cmp(name)) {
+            return Some((Decoded::Str(crate::entities::NAMED[i].1), name_len + 1));
         }
     }
+    // Legacy references without `;`: the longest one that `name` starts with.
+    let (legacy, value) = crate::entities::LEGACY
+        .iter()
+        .filter(|(n, _)| name.starts_with(n))
+        .max_by_key(|(n, _)| n.len())?;
+    // In attribute values `&copy=` and `&copyx` stay literal (query strings).
+    if in_attribute {
+        let next = rest.as_bytes().get(legacy.len());
+        if next.is_some_and(|b| *b == b'=' || b.is_ascii_alphanumeric()) {
+            return None;
+        }
+    }
+    Some((Decoded::Str(value), legacy.len()))
+}
+
+/// A numeric reference as the HTML tokenizer maps it.
+fn numeric_reference(code: u32) -> Decoded {
+    // C1 controls are read as windows-1252, as browsers do (`&#146;` is a right quote).
+    const C1: [char; 32] = [
+        '\u{20AC}', '\u{81}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}',
+        '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{8D}',
+        '\u{017D}', '\u{8F}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}',
+        '\u{2013}', '\u{2014}', '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}',
+        '\u{9D}', '\u{017E}', '\u{0178}',
+    ];
+    match code {
+        0 => Decoded::Char('\u{FFFD}'),
+        0x80..=0x9F => Decoded::Char(C1[(code - 0x80) as usize]),
+        _ => Decoded::Char(char::from_u32(code).unwrap_or('\u{FFFD}')),
+    }
+}
+
+/// Decode every character reference in an attribute value.
+fn decode_attribute_entities(value: &str) -> String {
+    if !value.contains('&') {
+        return value.to_string();
+    }
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let window: String = after.chars().collect_while_ascii(MAX_ENTITY_NAME + 2);
+        match decode_reference(&window, true) {
+            Some((decoded, consumed)) => {
+                decoded.push_to(&mut out);
+                rest = &after[consumed..];
+            }
+            None => {
+                out.push('&');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Clean whitespace: collapse runs, trim, keep max 2 newlines.
@@ -1281,10 +1365,10 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
         } else if in_skip_element == 0 {
             let decoded = decode_entity(c, &mut chars);
             if in_title {
-                title_buf.push(decoded);
+                decoded.push_to(&mut title_buf);
             }
             if current_link_href.is_some() {
-                current_link_text.push(decoded);
+                decoded.push_to(&mut current_link_text);
             }
         }
     }
@@ -1358,7 +1442,7 @@ pub fn extract_headings(html: &str) -> Vec<String> {
         } else if in_skip_element == 0 {
             let decoded = decode_entity(c, &mut chars);
             if in_heading.is_some() {
-                heading_buf.push(decoded);
+                decoded.push_to(&mut heading_buf);
             }
         }
     }
@@ -1861,7 +1945,7 @@ fn link_text_word_count(html: &str) -> usize {
                 }
             }
         } else if in_link {
-            link_text.push(decode_entity(c, &mut chars));
+            decode_entity(c, &mut chars).push_to(&mut link_text);
         }
     }
 
@@ -2187,6 +2271,78 @@ mod tests {
         assert!(text.contains('–'));
         assert!(text.contains('©'));
         assert!(text.contains('®'));
+    }
+
+    #[test]
+    fn every_html5_named_entity_decodes() {
+        assert_eq!(
+            html_to_text("<p>&eacute;&Ograve;&hearts;&NotEqualTilde;&fjlig;</p>").trim(),
+            "éÒ♥≂̸fj"
+        );
+    }
+
+    #[test]
+    fn legacy_entities_without_semicolon() {
+        assert_eq!(
+            html_to_text("<p>&copy 2026 &amp more &notit</p>").trim(),
+            "© 2026 & more ¬it"
+        );
+    }
+
+    #[test]
+    fn numeric_c1_references_use_windows_1252() {
+        assert_eq!(
+            html_to_text("<p>&#145;it&#146;s&#150;ok&#x80;</p>").trim(),
+            "‘it’s–ok€"
+        );
+    }
+
+    #[test]
+    fn invalid_numeric_references_become_replacement() {
+        assert_eq!(
+            html_to_text("<p>a&#0;b&#xD800;c&#99999999999;d</p>").trim(),
+            "a\u{FFFD}b\u{FFFD}c\u{FFFD}d"
+        );
+    }
+
+    #[test]
+    fn ampersand_that_is_not_a_reference_keeps_its_text() {
+        assert_eq!(
+            html_to_text("<p>AT&T &unknownthing; R&D & co</p>").trim(),
+            "AT&T &unknownthing; R&D & co"
+        );
+    }
+
+    #[test]
+    fn long_reference_lookahead_is_bounded() {
+        let long = format!("<p>&{}; tail</p>", "a".repeat(10_000));
+        assert!(html_to_text(&long).trim_end().ends_with("; tail"));
+    }
+
+    #[test]
+    fn attribute_entities_are_decoded() {
+        let md = html_to_markdown(
+            r#"<p><a href="https://e.com/?a=1&amp;b=2&copy=3" title="Tom &amp; Jerry">x</a></p>"#,
+        );
+        assert!(md.contains("https://e.com/?a=1&b=2&copy=3"), "{md}");
+        assert!(md.contains("Tom & Jerry"), "{md}");
+    }
+
+    #[test]
+    fn metadata_and_headings_decode_entities() {
+        let html = "<title>Caf&eacute; &mdash; menu</title><h2>Cr&egrave;me &amp; br&ucirc;l&eacute;e</h2>";
+        assert_eq!(extract_metadata(html).title.as_deref(), Some("Café — menu"));
+        assert_eq!(
+            extract_headings(html),
+            vec!["## Crème & brûlée".to_string()]
+        );
+    }
+
+    #[test]
+    fn entity_tables_are_sorted() {
+        assert!(crate::entities::NAMED.windows(2).all(|w| w[0].0 < w[1].0));
+        assert!(crate::entities::LEGACY.windows(2).all(|w| w[0].0 < w[1].0));
+        assert_eq!(crate::entities::NAMED.len(), 2125);
     }
 
     #[test]
