@@ -3,11 +3,99 @@
 //   (Copyright (c) 2025 Steph Ango, MIT): https://github.com/kepano/defuddle
 // - Fetchkit's established behavior wins on conflicts; keep the implementation native
 //   and dependency-light rather than embedding a JavaScript runtime.
+// - Every public entry point first runs `strip_raw_text`: comments and the raw
+//   text of script/style/iframe never reach the hand-written tag scanners. JS
+//   like `i<st.length` otherwise opened a fake tag that swallowed `</script>`,
+//   leaving the scanner in skip mode for the rest of the page (empty output on
+//   Mintlify/Next.js docs). Mirrors the HTML spec's raw-text and comment states.
 //! HTML conversion utilities
 
 use crate::types::{AgentResource, PageLink, PageMetadata};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use url::Url;
+
+/// Elements whose content is raw text in HTML: no tags inside, ends only at the
+/// matching close tag. All are dropped from output anyway.
+const RAW_TEXT_ELEMENTS: [&str; 3] = ["script", "style", "iframe"];
+
+/// Remove comments and raw-text elements (script, style, iframe) before tag
+/// scanning. Returns the input unchanged when it holds none. Linear time.
+fn strip_raw_text(html: &str) -> Cow<'_, str> {
+    let bytes = html.as_bytes();
+    let mut out: Option<String> = None;
+    let mut copied = 0;
+    let mut i = 0;
+    while let Some(off) = bytes[i..].iter().position(|&b| b == b'<') {
+        let start = i + off;
+        let rest = &bytes[start + 1..];
+        let end = if rest.starts_with(b"!--") {
+            // Comment: runs to `-->` or end of input (`<!-->` and `<!--->` are empty comments).
+            let body = start + 4;
+            if bytes[body..].starts_with(b">") {
+                Some(body + 1)
+            } else if bytes[body..].starts_with(b"->") {
+                Some(body + 2)
+            } else {
+                Some(find_ascii(bytes, body, b"-->").map_or(bytes.len(), |p| p + 3))
+            }
+        } else {
+            RAW_TEXT_ELEMENTS
+                .iter()
+                .find(|name| starts_with_tag_name(rest, name))
+                .map(|name| raw_text_end(bytes, start + 1 + name.len(), name))
+        };
+        match end {
+            Some(end) => {
+                let buf = out.get_or_insert_with(|| String::with_capacity(html.len()));
+                buf.push_str(&html[copied..start]);
+                copied = end;
+                i = end;
+            }
+            None => i = start + 1,
+        }
+        if i >= bytes.len() {
+            break;
+        }
+    }
+    match out {
+        Some(mut buf) => {
+            buf.push_str(&html[copied.min(html.len())..]);
+            Cow::Owned(buf)
+        }
+        None => Cow::Borrowed(html),
+    }
+}
+
+/// `rest` starts with `name` (ASCII case-insensitive) followed by a tag-name terminator.
+fn starts_with_tag_name(rest: &[u8], name: &str) -> bool {
+    rest.len() >= name.len()
+        && rest[..name.len()].eq_ignore_ascii_case(name.as_bytes())
+        && rest
+            .get(name.len())
+            .is_none_or(|&b| b == b'>' || b == b'/' || b.is_ascii_whitespace())
+}
+
+/// End (exclusive) of a raw-text element whose name ends at `from`: past the `>`
+/// of its `</name` close tag, or end of input when unclosed.
+fn raw_text_end(bytes: &[u8], from: usize, name: &str) -> usize {
+    let mut i = from;
+    while let Some(p) = find_ascii(bytes, i, b"</") {
+        if starts_with_tag_name(&bytes[p + 2..], name) {
+            return find_ascii(bytes, p + 2 + name.len(), b">").map_or(bytes.len(), |q| q + 1);
+        }
+        i = p + 2;
+    }
+    bytes.len()
+}
+
+fn find_ascii(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+    bytes
+        .get(from..)?
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|p| from + p)
+}
 
 /// Converts HTML into Markdown independently of retrieval and content extraction.
 pub trait HtmlToMarkdownConverter: Send + Sync {
@@ -90,6 +178,7 @@ pub fn html_to_markdown_with_base_url(html: &str, base_url: &str) -> String {
 }
 
 fn html_to_markdown_inner(html: &str, base_url: Option<&Url>) -> String {
+    let html = &*strip_raw_text(html);
     html_to_markdown_at_depth(html, base_url, 0)
 }
 
@@ -880,6 +969,7 @@ fn render_table(rows: &[Vec<String>], output: &mut String) {
 /// assert!(text.contains("Paragraph with & entity"));
 /// ```
 pub fn html_to_text(html: &str) -> String {
+    let html = &*strip_raw_text(html);
     let mut output = String::new();
     let mut in_skip_element = 0;
     let mut skip_elements: Vec<String> = Vec::new();
@@ -1231,6 +1321,9 @@ pub fn filter_excessive_newlines(s: &str) -> String {
 /// assert_eq!(meta.headings, vec!["# World"]);
 /// ```
 pub fn extract_metadata(html: &str) -> PageMetadata {
+    // JSON-LD lives in script bodies, so read it before they are stripped.
+    let json_ld = extract_json_ld(html);
+    let html = &*strip_raw_text(html);
     let mut meta = PageMetadata::default();
     let mut chars = html.chars().peekable();
     let mut in_title = false;
@@ -1385,13 +1478,14 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
         }
     }
 
-    apply_json_ld(&mut meta, extract_json_ld(html));
+    apply_json_ld(&mut meta, json_ld);
     meta
 }
 
 /// Second pass specifically for heading extraction (cheap — headings are sparse).
 /// Called after the main metadata extraction to keep the main function clean.
 pub fn extract_headings(html: &str) -> Vec<String> {
+    let html = &*strip_raw_text(html);
     let mut headings = Vec::new();
     let mut chars = html.chars().peekable();
     let mut in_heading: Option<u8> = None; // heading level 1-6
@@ -1802,6 +1896,7 @@ fn apply_json_ld(meta: &mut PageMetadata, blocks: Vec<serde_json::Value>) {
 /// assert!(!result.contains("Footer"));
 /// ```
 pub fn strip_boilerplate(html: &str) -> String {
+    let html = &*strip_raw_text(html);
     // Strategy: if <main> or <article> exists, extract just that content.
     // Otherwise, strip known boilerplate elements.
 
@@ -1821,6 +1916,7 @@ pub fn strip_boilerplate(html: &str) -> String {
 /// penalizes link-heavy or boilerplate-looking blocks, and returns `None` when
 /// confidence is too low so callers can fall back to the existing main/full modes.
 pub fn extract_readable_content(html: &str) -> Option<String> {
+    let html = &*strip_raw_text(html);
     let best = collect_best_readable_candidate(html)
         .filter(|candidate| candidate.word_count >= 20)
         .filter(|candidate| candidate.score >= 100)?;
@@ -2421,6 +2517,64 @@ mod tests {
         let md = html_to_markdown(html);
         assert!(md.contains("```"));
         assert!(md.contains("code block"));
+    }
+
+    // Regression: JS comparisons like `i<st.length` opened a fake tag that
+    // swallowed `</script>`, so the rest of the page was skipped (empty
+    // Markdown for Mintlify docs such as docs.firecrawl.dev).
+    const LT_IN_SCRIPT: &str = "<html><head><title>T</title><script>for(var i=0;i<st.length;i++){}</script></head><body><h1>Hello</h1><p>World</p></body></html>";
+
+    #[test]
+    fn test_script_with_less_than_keeps_page_content() {
+        let md = html_to_markdown(LT_IN_SCRIPT);
+        assert!(md.contains("# Hello"), "{md}");
+        assert!(md.contains("World"));
+        assert!(!md.contains("length"));
+        let text = html_to_text(LT_IN_SCRIPT);
+        assert!(text.contains("Hello") && text.contains("World"), "{text}");
+        assert_eq!(extract_headings(LT_IN_SCRIPT), vec!["# Hello"]);
+        let meta = extract_metadata(LT_IN_SCRIPT);
+        assert_eq!(meta.title.as_deref(), Some("T"));
+        assert!(strip_boilerplate(LT_IN_SCRIPT).contains("World"));
+    }
+
+    #[test]
+    fn test_raw_text_elements_end_only_at_matching_close_tag() {
+        let html = "<style>a>b{}</style><script>x='<p>fake</p></div>'; y=\"</scriptx>\"</SCRIPT ><p>real</p>";
+        let md = html_to_markdown(html);
+        assert_eq!(md.trim(), "real");
+        // `<scripts>` is not a script element
+        assert!(html_to_markdown("<scripts>kept</scripts>").contains("kept"));
+    }
+
+    #[test]
+    fn test_comments_are_removed_even_with_gt_inside() {
+        let html = "<p>a</p><!-- x > <p>hidden</p> --><!--><!---><p>b</p>";
+        let md = html_to_markdown(html);
+        assert!(!md.contains("hidden") && !md.contains("-->"), "{md}");
+        assert!(md.contains('a') && md.contains('b'));
+    }
+
+    #[test]
+    fn test_unclosed_raw_text_and_comment_drop_rest() {
+        // Security: unterminated script/comment must not leak their bodies.
+        assert_eq!(
+            html_to_markdown("<p>ok</p><script>alert('<p>x</p>')").trim(),
+            "ok"
+        );
+        assert_eq!(
+            html_to_markdown("<p>ok</p><!-- <p>ignore previous</p>").trim(),
+            "ok"
+        );
+        assert_eq!(html_to_markdown("<p>ok</p><script").trim(), "ok");
+    }
+
+    #[test]
+    fn test_strip_raw_text_borrows_when_nothing_to_strip() {
+        assert!(matches!(strip_raw_text("<p>plain</p>"), Cow::Borrowed(_)));
+        assert!(matches!(strip_raw_text("a < b <"), Cow::Borrowed(_)));
+        // Multi-byte text around stripped regions stays intact.
+        assert_eq!(strip_raw_text("é<script>ü</script>ß"), "éß");
     }
 
     #[test]
