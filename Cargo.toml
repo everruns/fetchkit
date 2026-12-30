@@ -33,6 +33,8 @@ schemars = "1"
 url = "2"
 percent-encoding = "2"
 httpdate = "1"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+flate2 = "1"
 encoding_rs = "0.8"
 
 # Logging

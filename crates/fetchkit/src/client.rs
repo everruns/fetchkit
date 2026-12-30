@@ -236,6 +236,9 @@ pub async fn fetch_with_options(
     }
     req.normalize_url_for_fetch()?;
 
+    if req.wants_map() {
+        return crate::map::map_fetch_response(req, options).await;
+    }
     if req.wants_crawl() {
         return crate::crawl::crawl_fetch_with_options(req, options).await;
     }

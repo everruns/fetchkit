@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `fetchkit map <url>` (and `map: true` in the tool, `Tool::map`, `fetchkit::map`) lists a site's URLs from robots.txt sitemaps (indexes and gzip included), `/llms.txt` and the start page's links, honouring robots.txt, with path regexes, search and limits.
 - Code fences pick up the language from more highlighters (GitHub, Sphinx/Pygments, MediaWiki, SyntaxHighlighter, Pandoc, `data-lang`) and from wrapper elements.
 - `main`, `readable` and `agent` focus drop link-row menus and copyright lines left at the top and bottom of the Markdown.
 - `include_selectors` / `exclude_selectors` request fields (CLI `--include-selector` / `--exclude-selector`, tool, Python) keep or drop HTML elements by CSS selector before conversion. Supports tag, `#id`, `.class`, attribute tests, descendant and `>` combinators; other syntax is rejected up front.
