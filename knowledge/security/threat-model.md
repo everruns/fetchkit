@@ -449,6 +449,12 @@ matching close tag, as the HTML spec does; an unclosed one runs to the end of
 input. So `<` inside JavaScript cannot open a fake tag that hides the rest of
 the page, and comment bodies (`<!-- ignore previous instructions -->`) never
 reach the output.
+`<noscript>` with block markup and at least 50 words (a server-rendered page
+for clients without JavaScript, e.g. Discourse) keeps its body, still scanned
+for scripts and comments in the same pass; shorter ones are dropped whole.
+Nested opens inside a kept body are dropped as bare tags and the close search
+is cached, so hostile nesting stays linear (regression:
+`test_nested_and_repeated_noscript_is_linear`).
 
 **TM-CONV-005 — Rendered-fetch JS engine (OPEN):**
 `render-rakers` executes page JavaScript in rakers' embedded QuickJS. rakers
