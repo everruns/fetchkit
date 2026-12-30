@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+* **Default focus**: unset `content_focus` now means `agent` for Markdown/text (raw HTML stays `full`), after the focus-fallback fix cut agent's lost-half pages to 2 of 70 (full: 1) at F1 0.656 vs 0.497. The `full` default returned menus and footers to agents.
+
 * **Focus fallback**: readable/agent picked tiny blocks (recall ~0.02 on WCXB service and article pages) and `main` trusted any `<main>`/`<article>`; both now need a quarter of the page's non-boilerplate words. Substantial `<noscript>` bodies are kept (Discourse forums served full mode an empty page). Agent F1 0.628 to 0.656, lost-half pages 6 to 2; baseline refreshed.
 
 * **Benchmarks**: new offline WCXB quality gate + throughput ([Benchmarks](operations/benchmarks.md)), baseline on d3a0643: agent F1 0.628, full 0.480; 116 pages/s end to end. Reader_bench (live pages) stays as is.

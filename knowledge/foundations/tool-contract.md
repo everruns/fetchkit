@@ -86,7 +86,10 @@ Provide a builder to configure tool options, including:
   - `save_to_file: Option<String>` (optional, feature-gated via `enable_save_to_file`;
     when present, must contain at least one non-whitespace character)
   - `content_focus: Option<String>` controls extraction before HTML conversion:
-    - `"full"` or unset returns everything
+    - unset means `"agent"` for Markdown/text output and `"full"` for raw HTML
+      (unknown values mean `"full"`); chosen from the WCXB benchmark, where agent
+      scores F1 0.656 vs full 0.497 ([Benchmarks](../operations/benchmarks.md))
+    - `"full"` returns everything
     - `"main"` strips semantic boilerplate; a `<main>`/`<article>` holding under a
       quarter of the page's non-boilerplate words is ignored (one card or teaser)
     - `"readable"` selects the densest article-like content block, falling back to `"main"`

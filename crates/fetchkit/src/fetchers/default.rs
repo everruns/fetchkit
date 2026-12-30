@@ -696,7 +696,10 @@ impl Fetcher for DefaultFetcher {
                     content_type: meta.content_type.clone(),
                     body: processor_body,
                     output_format,
-                    content_focus: ContentFocus::from_request(request.content_focus.as_deref()),
+                    content_focus: ContentFocus::for_output(
+                        request.content_focus.as_deref(),
+                        output_format,
+                    ),
                     selection: selection.clone(),
                 })
                 .await;
@@ -2179,6 +2182,63 @@ mod tests {
                 .and_then(|meta| meta.extraction_method.as_deref()),
             Some("agent_readable")
         );
+    }
+
+    #[tokio::test]
+    async fn test_unset_focus_is_agent_for_markdown_and_full_for_raw() {
+        let server = MockServer::start().await;
+        let html = format!(
+            "<html><body><nav><a href=\"/p\">Pricing</a></nav><article>{}</article>\
+             <footer>Footer links</footer></body></html>",
+            "<p>Useful article text that carries the page meaning for agents.</p>".repeat(6)
+        );
+        Mock::given(method("GET"))
+            .and(path("/page"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(html)
+                    .insert_header("content-type", "text/html"),
+            )
+            .mount(&server)
+            .await;
+        let fetcher = DefaultFetcher::new();
+        let options = FetchOptions {
+            enable_markdown: true,
+            dns_policy: DnsPolicy::allow_all(),
+            ..Default::default()
+        };
+        let url = format!("{}/page", server.uri());
+        let method_of = |response: &FetchResponse| {
+            response
+                .metadata
+                .as_ref()
+                .and_then(|meta| meta.extraction_method.clone())
+        };
+
+        let md = fetcher
+            .fetch(&FetchRequest::new(&url).as_markdown(), &options)
+            .await
+            .unwrap();
+        let content = md.content.as_deref().unwrap();
+        assert!(content.contains("Useful article text"), "{content}");
+        assert!(!content.contains("Footer links"), "{content}");
+        assert!(method_of(&md).unwrap().starts_with("agent"), "{md:?}");
+
+        let full = fetcher
+            .fetch(
+                &FetchRequest::new(&url).as_markdown().content_focus("full"),
+                &options,
+            )
+            .await
+            .unwrap();
+        assert!(full.content.as_deref().unwrap().contains("Footer links"));
+        assert_eq!(method_of(&full).as_deref(), Some("full"));
+
+        let raw = fetcher
+            .fetch(&FetchRequest::new(&url), &options)
+            .await
+            .unwrap();
+        assert!(raw.content.as_deref().unwrap().contains("Footer links"));
     }
 
     #[tokio::test]

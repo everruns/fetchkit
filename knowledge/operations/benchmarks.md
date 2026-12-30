@@ -60,6 +60,7 @@ python3 scripts/bench/wcxb.py score --write-baseline # after an intended improve
 | main | 0.637 | 0.531 | 0.961 | 0.604 | 2 |
 | readable / agent | 0.656 | 0.552 | 0.954 | 0.687 | 2 |
 
+`agent` is the default focus for Markdown/text since this change.
 Before it (`d3a0643`): agent 0.628 F1 with 6 lost-half pages, main 0.624 / 8,
 full 0.480 / 3. Throughput: 6.3-7.4 ms/page in-process, 90-115 pages/s end to
 end (noisy on a shared 4-core VM). The remaining lost page with gold text,

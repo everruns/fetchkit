@@ -1386,7 +1386,9 @@ fn parameter_description(locale: &str, field: &str) -> &'static str {
         (true, "as_markdown") => "Перетворити HTML у markdown",
         (true, "as_text") => "Перетворити HTML у plain text",
         (true, "save_to_file") => "Шлях призначення, визначений адаптером",
-        (true, "content_focus") => "`full`, `main`, `readable`, або `agent`",
+        (true, "content_focus") => {
+            "`agent` (типово для markdown/text), `main`, `readable`, або `full`"
+        }
         (true, "crawl") => "Обмежене same-origin виявлення сторінок для агентів",
         (true, "max_pages") => "Максимум сторінок для crawl, включно з початковою",
         (true, "render") => "Необов’язковий backend рендерингу: `rakers`",
@@ -1402,7 +1404,9 @@ fn parameter_description(locale: &str, field: &str) -> &'static str {
         (false, "as_markdown") => "Convert HTML to markdown",
         (false, "as_text") => "Convert HTML to plain text",
         (false, "save_to_file") => "Adapter-defined destination path",
-        (false, "content_focus") => "`full`, `main`, `readable`, or `agent`",
+        (false, "content_focus") => {
+            "`agent` (default for markdown/text), `main`, `readable`, or `full`"
+        }
         (false, "crawl") => "Bounded same-origin page discovery for agents",
         (false, "max_pages") => "Maximum crawl pages, including the seed",
         (false, "render") => "Optional rendered-fetch backend: `rakers`",
