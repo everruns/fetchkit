@@ -175,7 +175,7 @@ impl Fetcher for DocsSiteFetcher {
         let content_type = header_value(&response.headers, "content-type").map(|s| s.to_string());
 
         let body_bytes = read_full_body(response, options).await?;
-        let body = String::from_utf8_lossy(&body_bytes).into_owned();
+        let body = crate::charset::decode(&body_bytes, content_type.as_deref());
 
         // If HTML, convert to markdown for cleaner docs consumption
         let (content, format) = if content_type
@@ -241,7 +241,7 @@ async fn fetch_llms_txt_direct(
     let max_body_size = options.max_body_size.unwrap_or(DEFAULT_MAX_BODY_SIZE);
     let (body, truncated) = read_body_with_timeout(response, BODY_TIMEOUT, max_body_size).await?;
     let size = body.len() as u64;
-    let mut content = String::from_utf8_lossy(&body).to_string();
+    let mut content = crate::charset::decode(&body, content_type.as_deref());
 
     if truncated {
         content.push_str(TRUNCATION_MESSAGE);

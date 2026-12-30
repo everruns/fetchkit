@@ -576,7 +576,7 @@ impl Fetcher for DefaultFetcher {
         let size = body.len() as u64;
 
         // Convert to string
-        let mut content = String::from_utf8_lossy(&body).to_string();
+        let mut content = crate::charset::decode(&body, meta.content_type.as_deref());
 
         // Determine format and convert if needed
         // THREAT[TM-DOS-006]: Conversion input is bounded by max_body_size
@@ -1767,6 +1767,42 @@ mod tests {
 
         let redirect = redirect_target(&base_url, &response, &FetchOptions::default());
         assert!(matches!(redirect, Err(FetchError::InvalidUrlScheme)));
+    }
+
+    async fn fetch_markdown_body(body: Vec<u8>, content_type: &str) -> String {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/page"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body, content_type))
+            .mount(&server)
+            .await;
+        let options = FetchOptions {
+            enable_markdown: true,
+            dns_policy: DnsPolicy::allow_all(),
+            ..Default::default()
+        };
+        let request = FetchRequest::new(format!("{}/page", server.uri())).as_markdown();
+        let response = DefaultFetcher::new()
+            .fetch(&request, &options)
+            .await
+            .unwrap();
+        response.content.unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn legacy_charset_from_header_is_decoded() {
+        // "Привет" in windows-1251
+        let body = b"<html><body><p>\xcf\xf0\xe8\xe2\xe5\xf2</p></body></html>".to_vec();
+        let content = fetch_markdown_body(body, "text/html; charset=windows-1251").await;
+        assert!(content.contains("Привет"), "{content}");
+    }
+
+    #[tokio::test]
+    async fn legacy_charset_from_meta_is_decoded() {
+        // "日本語" in Shift_JIS, declared only in the page
+        let body = b"<html><head><meta charset=\"Shift_JIS\"></head><body><p>\x93\xfa\x96\x7b\x8c\xea</p></body></html>".to_vec();
+        let content = fetch_markdown_body(body, "text/html").await;
+        assert!(content.contains("日本語"), "{content}");
     }
 
     #[tokio::test]

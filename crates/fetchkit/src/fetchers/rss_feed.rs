@@ -133,7 +133,7 @@ impl Fetcher for RSSFeedFetcher {
         let max_body_size = options.max_body_size.unwrap_or(DEFAULT_MAX_BODY_SIZE);
         let (body, _truncated) =
             read_body_with_timeout(response, BODY_TIMEOUT, max_body_size).await?;
-        let body = String::from_utf8_lossy(&body).into_owned();
+        let body = crate::charset::decode(&body, Some(content_type.as_str()));
 
         // Detect feed type: by XML structure first, then content-type
         let is_feed_by_ct = Self::is_feed_content_type(&content_type);

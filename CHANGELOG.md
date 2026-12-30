@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Pages in legacy charsets (Shift_JIS, GBK, EUC-KR, windows-1251, ISO-8859-x, ...) are decoded instead of garbled: the charset comes from the BOM, the `Content-Type` header, or a `<meta>`/`<?xml?>` declaration, with UTF-8 then windows-1252 as fallbacks. Applies to HTML, plain text, feeds, docs sites and custom content processors.
+
 ## [0.7.3] - 2026-12-27
 
 ### Highlights

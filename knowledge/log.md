@@ -1,5 +1,9 @@
 # Fetchkit Knowledge Update Log
 
+## 2026-12-30
+
+* **Charset decoding**: fetched text bodies were decoded as UTF-8 only, so Shift_JIS, GBK, windows-1251 and other legacy pages came out garbled. Bodies now follow the WHATWG sniffing order (BOM, header, meta/XML declaration, UTF-8, windows-1252) via `encoding_rs`. Lesson taken from firecrawl-blood 0.3.1.
+
 ## 2026-12-27
 
 * **Release 0.7.3**: patch release of the maintenance pass with Markkit 0.3.5 as the minimum; no public API change.

@@ -284,7 +284,7 @@ impl ContentProcessor for HtmlProcessor {
         &self,
         input: ContentProcessorInput,
     ) -> Result<ProcessedContent, ContentProcessorError> {
-        let html = String::from_utf8_lossy(&input.body).into_owned();
+        let html = crate::charset::decode(&input.body, input.content_type.as_deref());
         let mut metadata = extract_metadata(&html);
         metadata.headings = extract_headings(&html);
 

@@ -78,6 +78,7 @@
 #[cfg(feature = "bot-auth")]
 pub mod bot_auth;
 
+pub mod charset;
 pub mod client;
 pub mod content;
 mod convert;

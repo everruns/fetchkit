@@ -428,6 +428,13 @@ Content is HTML if:
 - `Content-Type` contains `text/html` or `application/xhtml`, OR
 - Body starts with `<!DOCTYPE` or `<html`.
 
+#### Text Decoding
+
+Text bodies are decoded by the WHATWG sniffing order (`fetchkit::charset`): byte order
+mark, `charset` of `Content-Type`, `<meta charset>` / `<meta http-equiv>` /
+`<?xml encoding?>` in the first 4 KiB, UTF-8 when the bytes are valid UTF-8, else
+windows-1252. Invalid sequences become U+FFFD; decoding never fails.
+
 ### Format Conversion
 
 - `as_markdown` takes precedence over `as_text`.
