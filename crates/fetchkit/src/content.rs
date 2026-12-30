@@ -309,10 +309,15 @@ impl ContentProcessor for HtmlProcessor {
         };
 
         let (format, content) = match input.output_format {
-            ContentOutputFormat::Markdown => (
-                "markdown",
-                self.markdown_converter.convert(&focused_html, &input.url),
-            ),
+            ContentOutputFormat::Markdown => {
+                let markdown = self.markdown_converter.convert(&focused_html, &input.url);
+                let markdown = if input.content_focus == ContentFocus::Full {
+                    markdown
+                } else {
+                    crate::edges::trim_edges(&markdown)
+                };
+                ("markdown", markdown)
+            }
             ContentOutputFormat::Text => ("text", html_to_text(&focused_html)),
             ContentOutputFormat::Raw => ("raw", focused_html),
         };

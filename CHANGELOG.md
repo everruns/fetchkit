@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Code fences pick up the language from more highlighters (GitHub, Sphinx/Pygments, MediaWiki, SyntaxHighlighter, Pandoc, `data-lang`) and from wrapper elements.
+- `main`, `readable` and `agent` focus drop link-row menus and copyright lines left at the top and bottom of the Markdown.
 - `include_selectors` / `exclude_selectors` request fields (CLI `--include-selector` / `--exclude-selector`, tool, Python) keep or drop HTML elements by CSS selector before conversion. Supports tag, `#id`, `.class`, attribute tests, descendant and `>` combinators; other syntax is rejected up front.
 - Page metadata: `site_name`, `image`, `favicon`, `keywords`, `page_type` and the page's JSON-LD (`json_ld`, bounded to 16 KiB). JSON-LD also fills a missing title, description, author, dates and image.
 - Throttled fetches (429/503) wait out a short `Retry-After` (up to `max_retry_wait`, default 10 s; `ToolBuilder::max_retry_wait`) and ask once more. A longer wait is reported as `retry_after_seconds` on the response and in the CLI frontmatter.
@@ -17,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Pages whose inline JavaScript or CSS contains `<` (`for(i=0;i<st.length;i++)`) no longer convert to empty Markdown: script, style and iframe bodies are raw text, and comments are dropped whole even when they hold `>`. Every docs.firecrawl.dev page (Mintlify) came back empty before.
+- Layout tables (page grids, single-row headers, nested tables) are written as their content instead of as broken Markdown tables; a table inside a cell no longer ends the outer cell early.
 - HTML character references decode like browsers: all 2,231 WHATWG named references (`&eacute;` was left as-is), legacy forms without `;` (`&copy 2026`), `&#146;`-style windows-1252 numbers, and references in attributes (`href="?a=1&amp;b=2"`). Text after a bare `&` is no longer dropped (`AT&T` came out as `AT&`).
 - Pages in legacy charsets (Shift_JIS, GBK, EUC-KR, windows-1251, ISO-8859-x, ...) are decoded instead of garbled: the charset comes from the BOM, the `Content-Type` header, or a `<meta>`/`<?xml?>` declaration, with UTF-8 then windows-1252 as fallbacks. Applies to HTML, plain text, feeds, docs sites and custom content processors.
 

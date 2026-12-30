@@ -194,6 +194,8 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
     let mut in_pre = false;
     let mut pre_buffer = String::new();
     let mut pre_language = None;
+    // Languages named by wrappers around a <pre> (`<div class="highlight-python">`).
+    let mut wrapper_languages: Vec<Option<String>> = Vec::new();
     let mut inline_code_buffer: Option<String> = None;
     let mut in_blockquote = false;
     let mut footnote_reference = false;
@@ -212,10 +214,13 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
 
     // Table tracking
     let mut in_table = false;
-    let mut table_rows: Vec<Vec<String>> = Vec::new();
-    let mut current_row: Vec<String> = Vec::new();
+    let mut table_rows: Vec<Vec<TableCell>> = Vec::new();
+    let mut current_row: Vec<TableCell> = Vec::new();
     let mut in_cell = false;
     let mut cell_buf = String::new();
+    // Tables inside a cell are kept as the cell's HTML and converted with it.
+    let mut nested_tables = 0usize;
+    let mut table_shape = TableShape::default();
 
     let mut chars = html.chars().peekable();
 
@@ -344,6 +349,14 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
                 continue;
             }
 
+            if !in_pre && matches!(tag_name, "div" | "figure") && wrapper_languages.len() < 64 {
+                if is_closing {
+                    wrapper_languages.pop();
+                } else {
+                    wrapper_languages.push(extract_code_language(&tag));
+                }
+            }
+
             if in_pre {
                 if tag_name == "pre" && is_closing {
                     output.push_str(&render_fenced_code(&pre_buffer, pre_language.as_deref()));
@@ -381,11 +394,19 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
                 continue;
             }
 
-            if in_cell && !matches!(tag_name, "th" | "td") {
-                cell_buf.push('<');
-                cell_buf.push_str(&tag);
-                cell_buf.push('>');
-                continue;
+            if in_cell {
+                if tag_name == "table" && !is_closing {
+                    nested_tables += 1;
+                }
+                if nested_tables > 0 || !matches!(tag_name, "th" | "td") {
+                    cell_buf.push('<');
+                    cell_buf.push_str(&tag);
+                    cell_buf.push('>');
+                    if tag_name == "table" && is_closing {
+                        nested_tables = nested_tables.saturating_sub(1);
+                    }
+                    continue;
+                }
             }
 
             // Handle markdown conversion
@@ -471,7 +492,15 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
                 "pre" => {
                     if !is_closing {
                         pre_buffer.clear();
-                        pre_language = extract_code_language(&tag);
+                        pre_language = extract_code_language(&tag).or_else(|| {
+                            wrapper_languages
+                                .iter()
+                                .rev()
+                                .take(3)
+                                .flatten()
+                                .next()
+                                .cloned()
+                        });
                         in_pre = true;
                     }
                 }
@@ -559,9 +588,18 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
                     if !is_closing {
                         in_table = true;
                         table_rows.clear();
+                        table_shape = TableShape {
+                            presentational: extract_attribute(&tag, "role").is_some_and(|role| {
+                                matches!(
+                                    role.trim().to_ascii_lowercase().as_str(),
+                                    "presentation" | "none"
+                                )
+                            }),
+                            has_header: false,
+                        };
                     } else {
                         in_table = false;
-                        render_table(&table_rows, &mut output);
+                        render_table_or_layout(&table_rows, table_shape, &mut output);
                         table_rows.clear();
                     }
                 }
@@ -569,27 +607,21 @@ fn html_to_markdown_at_depth(html: &str, base_url: Option<&Url>, depth: usize) -
                     if !is_closing {
                         current_row.clear();
                     } else if in_table {
-                        table_rows.push(current_row.clone());
-                        current_row.clear();
+                        table_rows.push(std::mem::take(&mut current_row));
                     }
                 }
-                "th" => {
+                "th" | "td" => {
                     if !is_closing {
+                        if in_cell {
+                            // A cell left open ends where the next one starts.
+                            current_row.push(TableCell::new(&cell_buf, base_url, depth));
+                        }
                         in_cell = true;
                         cell_buf.clear();
-                    } else {
+                        table_shape.has_header |= tag_name == "th";
+                    } else if in_cell {
                         in_cell = false;
-                        current_row.push(render_table_cell(&cell_buf, base_url, depth));
-                        cell_buf.clear();
-                    }
-                }
-                "td" => {
-                    if !is_closing {
-                        in_cell = true;
-                        cell_buf.clear();
-                    } else {
-                        in_cell = false;
-                        current_row.push(render_table_cell(&cell_buf, base_url, depth));
+                        current_row.push(TableCell::new(&cell_buf, base_url, depth));
                         cell_buf.clear();
                     }
                 }
@@ -877,16 +909,6 @@ fn best_image_source(tag: &str) -> Option<String> {
         .or(fallback)
 }
 
-fn render_table_cell(html: &str, base_url: Option<&Url>, depth: usize) -> String {
-    html_to_markdown_at_depth(html, base_url, depth + 1)
-        .replace('|', "\\|")
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("<br>")
-}
-
 fn resolve_url(base_url: Option<&Url>, candidate: &str) -> String {
     let trimmed = candidate.trim();
     if trimmed.is_empty()
@@ -905,20 +927,157 @@ fn resolve_url(base_url: Option<&Url>, candidate: &str) -> String {
 }
 
 fn extract_code_language(tag: &str) -> Option<String> {
-    let class = extract_attribute(tag, "class")?;
-    class
-        .split_whitespace()
-        .find_map(|part| {
-            part.strip_prefix("language-")
-                .or_else(|| part.strip_prefix("lang-"))
-        })
-        .filter(|language| {
-            !language.is_empty()
-                && language
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '+')
-        })
-        .map(ToString::to_string)
+    // Class prefixes highlighters use: Prism/HTML5 (`language-`), Prettify (`lang-`),
+    // GitHub (`highlight-source-`), Sphinx/Pygments (`highlight-`), MediaWiki
+    // (`mw-highlight-lang-`), SyntaxHighlighter (`brush:`), Pandoc (`sourceCode`), Rouge.
+    const PREFIXES: [&str; 8] = [
+        "mw-highlight-lang-",
+        "highlight-source-",
+        "language-",
+        "lang-",
+        "highlight-",
+        "brush:",
+        "sourcecode-",
+        "source-",
+    ];
+    for attr in ["data-lang", "data-language"] {
+        if let Some(language) = extract_attribute(tag, attr).and_then(|v| clean_code_language(&v)) {
+            return Some(language);
+        }
+    }
+    let class = extract_attribute(tag, "class")?.to_ascii_lowercase();
+    // SyntaxHighlighter writes `brush: js` with a space.
+    let class = class.replace("brush: ", "brush:");
+    class.split_whitespace().find_map(|part| {
+        PREFIXES
+            .iter()
+            .find_map(|prefix| part.strip_prefix(prefix))
+            .and_then(clean_code_language)
+    })
+}
+
+/// A language name in lower case, or `None` for names that say "no language".
+fn clean_code_language(name: &str) -> Option<String> {
+    const NO_LANGUAGE: [&str; 10] = [
+        "none",
+        "text",
+        "plain",
+        "plaintext",
+        "default",
+        "notranslate",
+        "highlight",
+        "code",
+        "wrap",
+        "nohighlight",
+    ];
+    let name = name
+        .trim_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '+' || c == '#'))
+        .to_ascii_lowercase();
+    let valid = !name.is_empty()
+        && name.len() <= 24
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+' | '#'));
+    (valid && !NO_LANGUAGE.contains(&name.as_str())).then_some(name)
+}
+
+/// One table cell: its Markdown, and what tells data cells from page layout.
+struct TableCell {
+    markdown: String,
+    /// Holds a table of its own.
+    nested_table: bool,
+    /// Reads like part of a page: long prose or several blocks.
+    page_like: bool,
+}
+
+impl TableCell {
+    fn new(html: &str, base_url: Option<&Url>, depth: usize) -> Self {
+        let markdown = html_to_markdown_at_depth(html, base_url, depth + 1);
+        let lower = html.to_ascii_lowercase();
+        let blocks = [
+            "<p",
+            "<div",
+            "<ul",
+            "<ol",
+            "<h1",
+            "<h2",
+            "<h3",
+            "<h4",
+            "<blockquote",
+            "<pre",
+        ]
+        .iter()
+        .map(|tag| lower.matches(tag).count())
+        .sum::<usize>();
+        let visible = markdown.chars().filter(|c| !c.is_whitespace()).count();
+        Self {
+            nested_table: lower.contains("<table"),
+            page_like: blocks >= 2 || visible > 200,
+            markdown,
+        }
+    }
+
+    /// The cell as one line of a Markdown table.
+    fn flat(&self) -> String {
+        self.markdown
+            .replace('|', "\\|")
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("<br>")
+    }
+}
+
+/// What a `<table>` tag and its cells say about it.
+#[derive(Clone, Copy, Default)]
+struct TableShape {
+    /// `role="presentation"` or `role="none"`.
+    presentational: bool,
+    /// Has a `<th>`.
+    has_header: bool,
+}
+
+/// Whether a table only arranges the page (after firecrawl-blood's rule): it says so, holds
+/// tables, or, without header cells, has one column, one row, or mostly page-like cells.
+fn is_layout_table(rows: &[Vec<TableCell>], shape: TableShape) -> bool {
+    let cells: Vec<&TableCell> = rows
+        .iter()
+        .flatten()
+        .filter(|c| !c.markdown.trim().is_empty())
+        .collect();
+    let width = rows.iter().map(Vec::len).max().unwrap_or_default();
+    if shape.presentational || cells.iter().any(|c| c.nested_table) {
+        return true;
+    }
+    if shape.has_header {
+        return false;
+    }
+    if width <= 1 {
+        return true;
+    }
+    let page_like = cells.iter().filter(|c| c.page_like).count();
+    rows.len() == 1 || page_like * 3 >= cells.len().max(1)
+}
+
+/// A data table as Markdown, or a layout table as its cells' content in reading order.
+fn render_table_or_layout(rows: &[Vec<TableCell>], shape: TableShape, output: &mut String) {
+    if is_layout_table(rows, shape) {
+        for cell in rows.iter().flatten() {
+            let markdown = cell.markdown.trim();
+            if !markdown.is_empty() {
+                output.push_str("\n\n");
+                output.push_str(markdown);
+                output.push_str("\n\n");
+            }
+        }
+        return;
+    }
+    let flat: Vec<Vec<String>> = rows
+        .iter()
+        .map(|row| row.iter().map(TableCell::flat).collect())
+        .collect();
+    render_table(&flat, output);
 }
 
 /// Render collected table rows as a markdown table.
@@ -3287,6 +3446,35 @@ mod tests {
     }
 
     #[test]
+    fn code_language_from_highlighter_conventions() {
+        for (html, lang) in [
+            (r#"<pre class="brush: js">x</pre>"#, "js"),
+            (r#"<pre data-lang="Rust">x</pre>"#, "rust"),
+            (
+                r#"<div class="highlight-source-python"><pre>x</pre></div>"#,
+                "python",
+            ),
+            (
+                r#"<div class="highlight-bash notranslate"><div class="highlight"><pre>x</pre></div></div>"#,
+                "bash",
+            ),
+            (r#"<pre class="mw-highlight-lang-cpp">x</pre>"#, "cpp"),
+            (r#"<pre><code class="language-c++">x</code></pre>"#, "c++"),
+        ] {
+            let md = html_to_markdown(html);
+            assert!(md.contains(&format!("```{lang}\n")), "{html} -> {md}");
+        }
+        for html in [
+            r#"<pre class="highlight-none">x</pre>"#,
+            r#"<pre class="language-text">x</pre>"#,
+            r#"<div class="highlight-default"><pre>x</pre></div>"#,
+        ] {
+            let md = html_to_markdown(html);
+            assert!(md.contains("```\n"), "{html} -> {md}");
+        }
+    }
+
+    #[test]
     fn test_html_to_markdown_preserves_pre_language() {
         let html = r#"<pre class="language-rust">fn main() {}</pre>"#;
         let md = html_to_markdown(html);
@@ -3335,6 +3523,38 @@ mod tests {
     fn test_html_to_markdown_preserves_linked_images() {
         let md = html_to_markdown(r#"<a href="full.png"><img src="thumb.png" alt="Preview"></a>"#);
         assert_eq!(md, "[![Preview](thumb.png)](full.png)");
+    }
+
+    #[test]
+    fn layout_tables_become_their_content() {
+        let html = r#"<table role="presentation"><tr><td><h2>Title</h2></td><td><p>Text</p></td></tr></table>"#;
+        let md = html_to_markdown(html);
+        assert!(
+            md.contains("## Title") && md.contains("Text") && !md.contains('|'),
+            "{md}"
+        );
+
+        let one_row = "<table><tr><td>Logo</td><td>Search</td></tr></table>";
+        assert!(!html_to_markdown(one_row).contains('|'));
+
+        let long = "word ".repeat(80);
+        let prose = format!("<table><tr><td><p>{long}</p></td><td>a</td></tr><tr><td>b</td><td><p>{long}</p></td></tr></table>");
+        assert!(!html_to_markdown(&prose).contains("| ---"));
+    }
+
+    #[test]
+    fn nested_tables_keep_the_inner_data_table() {
+        let html = "<table><tr><td>Menu</td><td><table><tr><th>K</th><th>V</th></tr><tr><td>a</td><td>1</td></tr></table></td></tr></table>";
+        let md = html_to_markdown(html);
+        assert!(md.contains("| K | V |") && md.contains("| a | 1 |"), "{md}");
+        assert!(md.contains("Menu"), "{md}");
+    }
+
+    #[test]
+    fn data_tables_without_headers_stay_tables() {
+        let html = "<table><tr><td>a</td><td>1</td></tr><tr><td>b</td><td>2</td></tr></table>";
+        let md = html_to_markdown(html);
+        assert!(md.contains("| a | 1 |") && md.contains("| b | 2 |"), "{md}");
     }
 
     #[test]

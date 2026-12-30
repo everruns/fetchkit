@@ -3,6 +3,7 @@
 ## 2026-12-30
 
 * **Raw text and comments**: the tag scanners read `<` inside JavaScript (`i<st.length`) as a tag start; the fake tag ate `</script>`, so the converter stayed in skip mode and returned empty Markdown for every docs.firecrawl.dev (Mintlify) page. Public converter entry points now strip comments and `script`/`style`/`iframe` raw text first (TM-CONV-001). Found by running firecrawl-blood's saved-docs benchmark.
+* **Conversion polish**: layout tables (presentation role, nested, single column/row, page-like cells) become their content instead of Markdown tables; nested tables convert inside their cell; code fence language from common highlighter conventions and wrappers; non-`full` focus trims menu link rows and copyright lines at the Markdown edges. Ideas from firecrawl-blood / Firecrawl Local.
 
 * **Selectors**: `include_selectors` / `exclude_selectors` (Firecrawl `includeTags`/`excludeTags`) via a streaming CSS-subset matcher, no DOM dependency. New threat TM-DOS-011.
 
