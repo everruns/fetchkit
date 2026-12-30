@@ -1,0 +1,32 @@
+# Fuzz targets for fetchkit's HTML converters (threat model TM-CONV-001).
+# Run: cargo +nightly fuzz run html -- -max_total_time=60   (from crates/fetchkit)
+# Nightly CI: .github/workflows/fuzz.yml. Oracles: knowledge/foundations/tool-contract.md
+
+[package]
+name = "fetchkit-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.fetchkit]
+path = ".."
+default-features = false
+
+# Keep out of the main workspace (nightly-only, separate lockfile).
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "html"
+path = "fuzz_targets/html.rs"
+test = false
+doc = false

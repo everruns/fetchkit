@@ -9,6 +9,12 @@
    "with_recall": 0.8278,
    "boilerplate_exclusion": 0.1319,
    "lost_half": 1,
+   "empty": 0,
+   "markup_leaks": 2,
+   "leak_pages": {
+    "0635": "elect Gender... Male Female\n\n  Submit\n\n  class=\"logo text-align--cen",
+    "3079": ")\n\nSee all updates (Latest: Jan 22)\n\n\t\t\t\tdata-panel=\"{\"type\":\"PanelGroup\""
+   },
    "f1_by_type": {
     "article": 0.6336,
     "collection": 0.351,
@@ -26,6 +32,11 @@
    "with_recall": 0.8046,
    "boilerplate_exclusion": 0.604,
    "lost_half": 2,
+   "empty": 0,
+   "markup_leaks": 1,
+   "leak_pages": {
+    "3079": ")\n\nSee all updates (Latest: Jan 22)\n\n\t\t\t\tdata-panel=\"{\"type\":\"PanelGroup\""
+   },
    "f1_by_type": {
     "article": 0.7982,
     "collection": 0.4647,
@@ -43,6 +54,11 @@
    "with_recall": 0.7836,
    "boilerplate_exclusion": 0.6873,
    "lost_half": 2,
+   "empty": 0,
+   "markup_leaks": 1,
+   "leak_pages": {
+    "3079": ")\n\nSee all updates (Latest: Jan 22)\n\n\t\t\t\tdata-panel=\"{\"type\":\"PanelGroup\""
+   },
    "f1_by_type": {
     "article": 0.8084,
     "collection": 0.4935,
@@ -60,6 +76,11 @@
    "with_recall": 0.7836,
    "boilerplate_exclusion": 0.6873,
    "lost_half": 2,
+   "empty": 0,
+   "markup_leaks": 1,
+   "leak_pages": {
+    "3079": ")\n\nSee all updates (Latest: Jan 22)\n\n\t\t\t\tdata-panel=\"{\"type\":\"PanelGroup\""
+   },
    "f1_by_type": {
     "article": 0.8084,
     "collection": 0.4935,
@@ -72,10 +93,10 @@
   }
  },
  "throughput": {
-  "convert_mb_per_s": 73.38,
-  "convert_ms_per_page": 4.58,
+  "convert_mb_per_s": 73.65,
+  "convert_ms_per_page": 4.56,
   "cpus": 4,
   "e2e_concurrency": 16,
-  "e2e_pages_per_s": 83.09
+  "e2e_pages_per_s": 85.78
  }
 }

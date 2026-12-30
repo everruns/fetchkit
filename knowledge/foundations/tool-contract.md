@@ -630,6 +630,12 @@ HTML robustness (`tests/html_robustness.rs`, proptest):
 - Differential: visible words and their order match html5ever (dev-dependency only).
 - Arbitrary input never panics and output is deterministic.
 - Framework page shapes (Next.js/Mintlify scripts, Alpine/Vue directives, inline handlers, conditional comments).
+
+HTML fuzzing (`crates/fetchkit/fuzz`, nightly `.github/workflows/fuzz.yml`, cargo-fuzz):
+- `html` target: no panic, deterministic, bounded output, and an unrendered prefix (script with `<` and `</p>`, style, `--!>` comment) changes no converter's output.
+- Reproduce: `cargo +nightly fuzz run html <artifact>` from `crates/fetchkit`.
+
+Real pages: the WCXB quality gate also fails on new empty outputs or markup leaks ([Benchmarks](../operations/benchmarks.md)).
 - New converter behavior that depends on tag syntax gets a case in the generators, not only an example test.
 - Newline filtering behavior.
 - DNS policy IP range blocking (IPv4, IPv6, mapped addresses).

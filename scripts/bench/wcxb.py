@@ -18,6 +18,12 @@ Decisions:
   to visible text first, as markkit does, so link URLs and syntax don't count.
 - Only quality is gated (absolute tolerance 0.005 per metric and mode). Throughput
   depends on the machine, so it is recorded in the baseline but never gated.
+- The pages double as a real-site robustness corpus without committing third-party
+  HTML: `empty` counts outputs with almost no text (the `i<st.length` failure blanked
+  whole sites), `markup_leaks` counts outputs where tags, comments or attributes leaked
+  outside code (`x-show="n > 0"` style bugs). Neither may rise above the baseline;
+  offending pages are listed. A few leaks are the source's own visible text (a stray
+  `class="..."` in a page body), which browsers show too.
 """
 import argparse
 import gzip
@@ -25,6 +31,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import statistics
 import sys
 import urllib.request
@@ -134,6 +141,22 @@ def score_page(scorer, markdown, truth):
     return row
 
 
+LEAK = re.compile(
+    r"</?(script|style|div|span|iframe|noscript|template|svg|button|input|select)\b[^>]*>"
+    r"|<!--|\s(on[a-z]+|x-[a-z]+|data-[a-z-]+|class|style)\s*=\s*[\"']",
+    re.I,
+)
+EMPTY_CHARS = 40
+
+
+def markup_leak(markdown):
+    """First leaked tag/comment/attribute outside code, or None."""
+    prose = re.sub(r"(```|~~~).*?\1", "", markdown, flags=re.S)
+    prose = re.sub(r"`[^`\n]*`", "", prose)
+    match = LEAK.search(prose)
+    return prose[max(0, match.start() - 40):match.end() + 20] if match else None
+
+
 def mean(rows, key):
     values = [r[key] for r in rows if key in r]
     return round(statistics.mean(values), 4) if values else None
@@ -155,9 +178,16 @@ def score(args):
             if not path.is_file():
                 raise SystemExit(f"missing output {path}")
             truth = json.loads((CACHE / f"truth/{pid}.json").read_text())
-            rows.append(dict(score_page(scorer, path.read_text(encoding="utf-8"), truth), category=page["category"]))
+            markdown = path.read_text(encoding="utf-8")
+            row = dict(score_page(scorer, markdown, truth), category=page["category"], id=pid)
+            row["leak"] = markup_leak(markdown)
+            row["empty"] = len(visible_text(markdown).strip()) < EMPTY_CHARS
+            rows.append(row)
         summary = {m: mean(rows, m) for m in METRICS}
         summary["lost_half"] = sum(1 for r in rows if r["recall"] < 0.5)
+        summary["empty"] = sum(1 for r in rows if r["empty"])
+        summary["markup_leaks"] = sum(1 for r in rows if r["leak"])
+        summary["leak_pages"] = {r["id"]: r["leak"] for r in rows if r["leak"]}
         summary["f1_by_type"] = {c: mean([r for r in rows if r["category"] == c], "f1")
                                  for c in sorted({r["category"] for r in rows})}
         result["modes"][mode] = summary
@@ -172,10 +202,13 @@ def score(args):
 
 def report(result):
     print(f"WCXB, {result['pages']} pages (word F1 vs annotated main content)\n")
-    print(f"| mode | F1 | precision | recall | with | boilerplate out | lost >half |")
-    print(f"|---|---:|---:|---:|---:|---:|---:|")
+    print(f"| mode | F1 | precision | recall | with | boilerplate out | lost >half | empty | markup leaks |")
+    print(f"|---|---:|---:|---:|---:|---:|---:|---:|---:|")
     for mode, s in result["modes"].items():
-        print(f"| {mode} | {s['f1']:.3f} | {s['precision']:.3f} | {s['recall']:.3f} | {s['with_recall']:.3f} | {s['boilerplate_exclusion']:.3f} | {s['lost_half']} |")
+        print(f"| {mode} | {s['f1']:.3f} | {s['precision']:.3f} | {s['recall']:.3f} | {s['with_recall']:.3f} | {s['boilerplate_exclusion']:.3f} | {s['lost_half']} | {s['empty']} | {s['markup_leaks']} |")
+    for mode, s in result["modes"].items():
+        for pid, snippet in s["leak_pages"].items():
+            print(f"  leak {mode} {pid}: {snippet!r}")
     t = result["throughput"]
     print(f"\nthroughput (not gated): {json.dumps(t)}")
 
@@ -187,8 +220,10 @@ def gate(result, baseline):
             now, then = result["modes"][mode][metric], baseline["modes"][mode][metric]
             if now is not None and then is not None and now < then - TOLERANCE:
                 failures.append(f"{mode} {metric}: {now:.4f} < baseline {then:.4f}")
-        if result["modes"][mode]["lost_half"] > baseline["modes"][mode]["lost_half"]:
-            failures.append(f"{mode} lost_half: {result['modes'][mode]['lost_half']} > {baseline['modes'][mode]['lost_half']}")
+        for count in ["lost_half", "empty", "markup_leaks"]:
+            now, then = result["modes"][mode][count], baseline["modes"][mode].get(count, 0)
+            if now > then:
+                failures.append(f"{mode} {count}: {now} > baseline {then}")
     if failures:
         print("\nREGRESSION:\n  " + "\n  ".join(failures))
         raise SystemExit(1)
