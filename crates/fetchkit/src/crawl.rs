@@ -46,6 +46,8 @@ pub(crate) async fn crawl_fetch_with_options(
     for url in candidates.into_iter().take(max_pages.saturating_sub(1)) {
         let mut page_request = FetchRequest::new(url.as_str()).as_markdown();
         page_request.content_focus = Some("agent".to_string());
+        page_request.include_selectors = request.include_selectors.clone();
+        page_request.exclude_selectors = request.exclude_selectors.clone();
 
         let mut page_options = options.clone();
         page_options.redirect_origin = Some(discovery_base_url.clone());

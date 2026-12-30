@@ -465,6 +465,9 @@ impl Fetcher for DefaultFetcher {
         let wants_markdown = options.enable_markdown && request.wants_markdown();
         let wants_text = options.enable_text && request.wants_text();
         validate_rakers_render_request(&request, options)?;
+        // Selectors are checked before anything goes out.
+        let selection = crate::select::ContentSelection::from_request(&request)
+            .map_err(|err| FetchError::InvalidSelector(err.to_string()))?;
         let max_body_size = options.max_body_size.unwrap_or(DEFAULT_MAX_BODY_SIZE);
 
         let accept = if wants_markdown {
@@ -683,6 +686,7 @@ impl Fetcher for DefaultFetcher {
                     body: processor_body,
                     output_format,
                     content_focus: ContentFocus::from_request(request.content_focus.as_deref()),
+                    selection: selection.clone(),
                 })
                 .await;
 
@@ -2001,6 +2005,56 @@ mod tests {
         let body = b"<html><head><meta charset=\"Shift_JIS\"></head><body><p>\x93\xfa\x96\x7b\x8c\xea</p></body></html>".to_vec();
         let content = fetch_markdown_body(body, "text/html").await;
         assert!(content.contains("日本語"), "{content}");
+    }
+
+    #[tokio::test]
+    async fn selectors_shape_the_converted_page() {
+        let server = MockServer::start().await;
+        let html = r#"<html><head><title>T</title></head><body><nav>Menu</nav>
+            <div class="docs"><h1>Guide</h1><p>Body</p><div class="feedback">Was this helpful?</div></div>
+            <footer>Footer</footer></body></html>"#;
+        Mock::given(method("GET"))
+            .and(path("/doc"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(html, "text/html"))
+            .mount(&server)
+            .await;
+        let request = FetchRequest::new(format!("{}/doc", server.uri()))
+            .as_markdown()
+            .include_selectors([".docs"])
+            .exclude_selectors([".feedback"]);
+        let response = DefaultFetcher::new()
+            .fetch(&request, &retry_options())
+            .await
+            .unwrap();
+        let content = response.content.unwrap();
+        assert!(
+            content.contains("# Guide") && content.contains("Body"),
+            "{content}"
+        );
+        for gone in ["Menu", "Footer", "helpful"] {
+            assert!(!content.contains(gone), "{gone} in {content}");
+        }
+        // Metadata still comes from the whole page.
+        assert_eq!(response.metadata.unwrap().title.as_deref(), Some("T"));
+    }
+
+    #[tokio::test]
+    async fn invalid_selector_fails_before_any_request() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let request = FetchRequest::new(format!("{}/doc", server.uri()))
+            .as_markdown()
+            .include_selectors(["a:hover"]);
+        let err = DefaultFetcher::new()
+            .fetch(&request, &retry_options())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, FetchError::InvalidSelector(_)));
+        assert!(err.to_string().contains("a:hover"));
     }
 
     #[tokio::test]

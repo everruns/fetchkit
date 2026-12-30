@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `include_selectors` / `exclude_selectors` request fields (CLI `--include-selector` / `--exclude-selector`, tool, Python) keep or drop HTML elements by CSS selector before conversion. Supports tag, `#id`, `.class`, attribute tests, descendant and `>` combinators; other syntax is rejected up front.
 - Page metadata: `site_name`, `image`, `favicon`, `keywords`, `page_type` and the page's JSON-LD (`json_ld`, bounded to 16 KiB). JSON-LD also fills a missing title, description, author, dates and image.
 - Throttled fetches (429/503) wait out a short `Retry-After` (up to `max_retry_wait`, default 10 s; `ToolBuilder::max_retry_wait`) and ask once more. A longer wait is reported as `retry_after_seconds` on the response and in the CLI frontmatter.
 - A 4xx answer to `Accept: text/markdown` is asked once more with the HTML Accept, for sites and CDNs that refuse the Markdown Accept.

@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+* **Selectors**: `include_selectors` / `exclude_selectors` (Firecrawl `includeTags`/`excludeTags`) via a streaming CSS-subset matcher, no DOM dependency. New threat TM-DOS-011.
+
 * **Metadata**: `PageMetadata` gains `site_name`, `image`, `favicon`, `keywords`, `page_type` and bounded `json_ld`; JSON-LD only fills fields the HTML left empty. Taken from firecrawl-blood 0.4.0 / Firecrawl metadata.
 
 * **Retries**: a 4xx to `Accept: text/markdown` is asked again for HTML (some sites/CDNs refuse the Markdown Accept, as react.dev did), and a short `Retry-After` on 429/503 is waited out once (`max_retry_wait`, default 10 s); longer waits surface as `retry_after_seconds`. New threat TM-DOS-010. Lessons taken from firecrawl-blood 0.3.1/0.4.1.

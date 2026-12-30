@@ -229,6 +229,8 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
             crawl,
             max_pages,
             render_rakers,
+            include_selectors,
+            exclude_selectors,
             documents,
         }) => {
             let flags = ToolFlags {
@@ -248,6 +250,7 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
                 content_focus,
                 crawl,
                 max_pages,
+                (include_selectors, exclude_selectors),
             )
             .await
         }
@@ -353,9 +356,16 @@ async fn run_fetch(
     content_focus: Option<String>,
     crawl: bool,
     max_pages: usize,
+    (include_selectors, exclude_selectors): (Vec<String>, Vec<String>),
 ) -> Result<(), Exit> {
     // Build request with markdown conversion
     let mut request = FetchRequest::new(url).as_markdown();
+    if !include_selectors.is_empty() {
+        request = request.include_selectors(include_selectors);
+    }
+    if !exclude_selectors.is_empty() {
+        request = request.exclude_selectors(exclude_selectors);
+    }
     if let Some(focus) = content_focus {
         request = request.content_focus(focus);
     }
@@ -508,6 +518,14 @@ enum Commands {
         /// Render HTML with the rakers backend before conversion
         #[arg(long)]
         render_rakers: bool,
+
+        /// Keep only HTML elements matching this CSS selector (repeatable)
+        #[arg(long = "include-selector", value_name = "SELECTOR")]
+        include_selectors: Vec<String>,
+
+        /// Drop HTML elements matching this CSS selector (repeatable)
+        #[arg(long = "exclude-selector", value_name = "SELECTOR")]
+        exclude_selectors: Vec<String>,
 
         #[command(flatten)]
         documents: DocumentArgs,
