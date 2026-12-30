@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Markdown and text output now default to `agent` content focus instead of `full` (library, CLI, MCP tool, Python). Pages lose navigation, footers and other boilerplate unless you pass `content_focus: "full"` / `--content-focus full`. Raw HTML output still defaults to `full`. On the WCXB slice, agent scores F1 0.656 against 0.497 for full.
+
 ### Testing
 
 - Offline extraction-quality benchmark on 70 pinned WCXB pages (`scripts/bench/wcxb.py`, `wcxb_bench` example): word F1, boilerplate and lost-content counts per focus mode, plus conversion and end-to-end throughput. CI gates quality against the committed baseline.

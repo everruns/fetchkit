@@ -61,6 +61,18 @@ pub enum ContentFocus {
 
 impl ContentFocus {
     /// Parse the public request spelling, treating unknown values as `full`.
+    /// Focus for a request: an explicit value wins (unknown values mean `Full`);
+    /// unset means `Agent` for Markdown/text and `Full` for raw HTML, which
+    /// callers expect untouched.
+    pub fn for_output(value: Option<&str>, output: ContentOutputFormat) -> Self {
+        match (value, output) {
+            (None, ContentOutputFormat::Raw) => Self::Full,
+            (None, _) => Self::Agent,
+            (Some(_), _) => Self::from_request(value),
+        }
+    }
+
+    /// Parse an explicit focus value; `None` or unknown values mean `Full`.
     pub fn from_request(value: Option<&str>) -> Self {
         match value {
             Some(value) if value.eq_ignore_ascii_case("main") => Self::Main,
