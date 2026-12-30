@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- `ReqwestTransport` builds its TLS config once per process instead of once per request, which reloaded every system root certificate each time. Still a fresh client per request, with TLS session resumption off. About 2x the pages per second on the firecrawl-blood saved-docs benchmark (170 to 360 on 4 cores).
+
 ### Added
 
 - `fetchkit map <url>` (and `map: true` in the tool, `Tool::map`, `fetchkit::map`) lists a site's URLs from robots.txt sitemaps (indexes and gzip included), `/llms.txt` and the start page's links, honouring robots.txt, with path regexes, search and limits.

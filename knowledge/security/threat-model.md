@@ -192,7 +192,7 @@ redirect target, not the original host.
 |----|--------|----------|------------|--------|
 | TM-NET-001 | HTTP downgrade (HTTPS URL redirects to HTTP) | Medium | Scheme validated per hop (non-HTTP blocked); HTTPS→HTTP downgrade allowed | **ACCEPTED** |
 | TM-NET-002 | TLS certificate validation bypass | Low | Uses reqwest defaults (system certificate store via rustls-platform-verifier) | MITIGATED |
-| TM-NET-003 | Connection reuse leaking context | Low | New reqwest client per request; no connection pooling across requests | MITIGATED |
+| TM-NET-003 | Connection reuse leaking context | Low | New reqwest client per request; no connection pooling or TLS session resumption across requests (only the immutable TLS config is shared) | MITIGATED |
 | TM-NET-004 | Proxy environment variables (HTTP_PROXY) | Medium | Clients ignore ambient proxy env by default; callers can opt in explicitly | MITIGATED |
 | TM-NET-004 | Proxy environment variables (HTTP_PROXY) | Medium | Ambient proxy env is ignored by default; opt-in required via builder/CLI | MITIGATED |
 | TM-NET-005 | Man-in-the-middle on HTTP (non-TLS) | Medium | HTTP scheme is allowed; content can be intercepted/modified on the wire | **ACCEPTED** |
@@ -210,7 +210,11 @@ This is accepted because:
 **TM-NET-003 — Connection reuse (MITIGATED):**
 The `DefaultFetcher` creates a new `reqwest::Client` per request, which prevents
 connection pool state from leaking between requests. This is a defense-in-depth
-measure.
+measure. Only the rustls client config (crypto provider, platform certificate
+verifier, ALPN) is built once per process and shared, because rebuilding the
+verifier reloads every system root certificate on each request; TLS session
+resumption is disabled in that shared config, so no session tickets or other TLS
+state carry over between requests.
 
 **TM-NET-004 — Proxy environment variables (MITIGATED):**
 Fetchkit disables ambient `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` handling by

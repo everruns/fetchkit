@@ -11,6 +11,14 @@
 //   `reqwest::ClientBuilder::resolve()`.
 // - The body is a boxed async byte stream so DefaultFetcher's body-size caps,
 //   body timeout, and partial-content-on-timeout keep working mid-stream (TM-DOS-001/003).
+// - ReqwestTransport still builds a fresh client (and connection pool) per request
+//   (TM-NET-003), but its rustls config is built once per process: building it means
+//   creating a platform verifier, which reloads every system root certificate. That was
+//   about half of fetchkit's CPU per page in the firecrawl-blood saved-docs benchmark
+//   (11 clients per Markdown fetch with agent probes). The shared config mirrors
+//   reqwest's own default (process crypto provider or aws-lc-rs, platform verifier,
+//   TLS 1.2/1.3, h2 + http/1.1 ALPN) with session resumption off, so no TLS state is
+//   carried from one request to the next.
 //! Pluggable HTTP transport abstraction.
 //!
 //! [`HttpTransport`] lets a host application route fetchkit's outbound HTTP through
@@ -167,6 +175,11 @@ impl HttpTransport for ReqwestTransport {
         // THREAT[TM-NET-003]: New client per request prevents connection-pool state leakage.
         let mut builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
 
+        #[cfg(feature = "reqwest-tls")]
+        if let Some(tls) = shared_tls_config() {
+            builder = builder.tls_backend_preconfigured(tls.clone());
+        }
+
         if let Some(timeout) = req.timeout {
             builder = builder.connect_timeout(timeout).timeout(timeout);
         }
@@ -228,9 +241,95 @@ impl HttpTransport for ReqwestTransport {
     }
 }
 
+/// Process-wide rustls config for [`ReqwestTransport`]; `None` if the platform verifier
+/// can't be built, in which case reqwest builds its own per request as before.
+#[cfg(feature = "reqwest-tls")]
+fn shared_tls_config() -> Option<&'static rustls::ClientConfig> {
+    use std::sync::{Arc, OnceLock};
+    static CONFIG: OnceLock<Option<rustls::ClientConfig>> = OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let provider = rustls::crypto::CryptoProvider::get_default()
+                .cloned()
+                .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+            let verifier = rustls_platform_verifier::Verifier::new(provider.clone()).ok()?;
+            let mut config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .ok()?
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(verifier))
+                .with_no_client_auth();
+            // THREAT[TM-NET-003]: no TLS session state shared between requests.
+            config.resumption = rustls::client::Resumption::disabled();
+            config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+            Some(config)
+        })
+        .as_ref()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "reqwest-tls")]
+    #[test]
+    fn test_shared_tls_config_is_isolated_and_negotiates_h2() {
+        let config = shared_tls_config().expect("platform verifier builds");
+        assert_eq!(
+            config.alpn_protocols,
+            vec![b"h2".to_vec(), b"http/1.1".to_vec()]
+        );
+        assert!(std::ptr::eq(config, shared_tls_config().unwrap()));
+        let disabled = format!("{:?}", rustls::client::Resumption::disabled());
+        assert_eq!(format!("{:?}", config.resumption), disabled);
+    }
+
+    // Security: the shared config must still verify certificates. A self-signed
+    // server certificate is rejected, as it was with reqwest's per-client config.
+    #[cfg(feature = "reqwest-tls")]
+    #[tokio::test]
+    async fn test_shared_tls_config_rejects_untrusted_certificate() {
+        use rustls::pki_types::pem::PemObject;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        use std::sync::Arc;
+
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls/");
+        let cert =
+            CertificateDer::from_pem_file(format!("{dir}self-signed-localhost.crt")).unwrap();
+        let key = PrivateKeyDer::from_pem_file(format!("{dir}self-signed-localhost.key")).unwrap();
+        let server = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key)
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let _ = acceptor.accept(tcp).await;
+            }
+        });
+
+        let result = ReqwestTransport::new()
+            .execute(TransportRequest {
+                method: TransportMethod::Get,
+                url: Url::parse(&format!("https://localhost:{}/", addr.port())).unwrap(),
+                headers: Vec::new(),
+                timeout: Some(Duration::from_secs(5)),
+                pinned_addrs: vec![addr],
+                respect_proxy_env: false,
+            })
+            .await;
+        let err = match result {
+            Ok(_) => panic!("self-signed certificate was accepted"),
+            Err(err) => format!("{err:?}"),
+        };
+        assert!(err.to_lowercase().contains("certificate"), "{err}");
+    }
 
     #[test]
     fn test_transport_error_maps_to_fetch_error() {
