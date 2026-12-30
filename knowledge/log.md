@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+* **Conversion polish**: layout tables (presentation role, nested, single column/row, page-like cells) become their content instead of Markdown tables; nested tables convert inside their cell; code fence language from common highlighter conventions and wrappers; non-`full` focus trims menu link rows and copyright lines at the Markdown edges. Ideas from firecrawl-blood / Firecrawl Local.
+
 * **Selectors**: `include_selectors` / `exclude_selectors` (Firecrawl `includeTags`/`excludeTags`) via a streaming CSS-subset matcher, no DOM dependency. New threat TM-DOS-011.
 
 * **Metadata**: `PageMetadata` gains `site_name`, `image`, `favicon`, `keywords`, `page_type` and bounded `json_ld`; JSON-LD only fills fields the HTML left empty. Taken from firecrawl-blood 0.4.0 / Firecrawl metadata.
