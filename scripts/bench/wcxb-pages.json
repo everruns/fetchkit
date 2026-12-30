@@ -1,0 +1,498 @@
+{
+ "source": "https://github.com/Murrough-Foley/web-content-extraction-benchmark",
+ "commit": "c039d5ee9f5a3a984a0e167e63aacd04e76e78a9",
+ "selection": "markkit public-benchmarks PR slice: dev split, inputs shared with test excluded, ten per page type ordered by SHA256(seed + id)",
+ "seed": "markkit-public-pilot-v1:",
+ "pages": [
+  {
+   "id": "0328",
+   "split": "dev",
+   "category": "article",
+   "html_sha1": "d6b447e21f2d128be923a98ea3cc99e1970e2a3a",
+   "truth_sha1": "7bf2ce51994ab2e30924b173a24600a088a286ad"
+  },
+  {
+   "id": "2684",
+   "split": "dev",
+   "category": "article",
+   "html_sha1": "91905b40434f76b01f86a8ccbf0ba77fec37e77b",
+   "truth_sha1": "4e9532c55abed5041656cf168fa0f4fbc119563a"
+  },
+  {
+   "id": "4815",
+   "split": "dev",
+   "category": "article",
+   "html_sha1": "e01db48bff854188c0b10d5e0d239beb46013795",
+   "truth_sha1": "8dba6eb2ac7d75c55edaa73de43bfacf71190d67"
+  },
+  {
+   "id": "4842",
+   "split": "dev",
+   "category": "article",
+   "html_sha1": "d3fd5f263c613f506c06e4d76dcd7e6d5c7c1711",
+   "truth_sha1": "32ae4bb7aa8ce4e40f19c24c525a2b4145fc8f6d"
+  },
+  {
+   "id": "0219",
+   "split": "dev",
+   "category": "article",
+   "html_sha1": "d822c7664b5d3c0dbba57dcf2026b8b1a1c5f43c",
+   "truth_sha1": "8716f16756f3af249eeaf838fb06a6134babe1cc"
+  },
+  {
+   "id": "0249",
+   "split": "dev",
+   "category": "article",
+   "html_sha1": "456ab84a17cfc84635b7e62abfc47f63a029ce47",
+   "truth_sha1": "4f2189a5ef71257e8c1674ae58738702d80593df"
+  },
+  {
+   "id": "0396",
+   "split": "dev",
+   "category": "article",
+   "html_sha1": "8b44631b62c175a5f52074e817f6b7a60528d000",
+   "truth_sha1": "b55a22f5ed3bb7a8aeb87252457ada7a9187237a"
+  },
+  {
+   "id": "4690",
+   "split": "dev",
+   "category": "article",
+   "html_sha1": "03f6a4b015d028873d8b40d17f4ef6807165a70b",
+   "truth_sha1": "457fc738e2a30c0abaaae30d5f9d0425c8e534ad"
+  },
+  {
+   "id": "4537",
+   "split": "dev",
+   "category": "article",
+   "html_sha1": "fd298584c83f2bf0eaaa252ef41fe5a5bb70d5e0",
+   "truth_sha1": "a9caf0efc457877ed159abd93cf9ec6d931e8f89"
+  },
+  {
+   "id": "4576",
+   "split": "dev",
+   "category": "article",
+   "html_sha1": "2c5476b3bf888afa61797170e27bf7b1cccf2fb7",
+   "truth_sha1": "d30d00acac840feb0746dfb4b1f0aa0278f58a64"
+  },
+  {
+   "id": "4435",
+   "split": "dev",
+   "category": "collection",
+   "html_sha1": "45438501f10e448306dfa0b114fc01728cb0d803",
+   "truth_sha1": "3a77ebcc7aea170f37b2cb2b0e02207cb3a5475e"
+  },
+  {
+   "id": "4264",
+   "split": "dev",
+   "category": "collection",
+   "html_sha1": "be1346bac92ec73899913154113d9b5c64e65424",
+   "truth_sha1": "8d93c6e754c60399d256922e6bc99869e6d6cad7"
+  },
+  {
+   "id": "0654",
+   "split": "dev",
+   "category": "collection",
+   "html_sha1": "5ecae38f82e3e84a387d57777af9d7c824d607c0",
+   "truth_sha1": "d87cea12d4f42871a0bcfb900c7a4c6db280377a"
+  },
+  {
+   "id": "4760",
+   "split": "dev",
+   "category": "collection",
+   "html_sha1": "902dfa59de8a28279b74a153265a3061e2799055",
+   "truth_sha1": "a937d1b52a9fefe62c5d99eab0cd9dddf194df86"
+  },
+  {
+   "id": "4001",
+   "split": "dev",
+   "category": "collection",
+   "html_sha1": "91b26f4a371062345bee0a02f3b8ef89afb8f9e1",
+   "truth_sha1": "ec0d04faa4ba26bbb41b0f731b51f596b4f89787"
+  },
+  {
+   "id": "0635",
+   "split": "dev",
+   "category": "collection",
+   "html_sha1": "532e2673f188d9ec59e622dc9f5a81cf2aab2df7",
+   "truth_sha1": "d56f7f7f241d2595aa62f0379b941391dd5dc705"
+  },
+  {
+   "id": "2927",
+   "split": "dev",
+   "category": "collection",
+   "html_sha1": "9ac15eb6633550cf10e442ebb39f4c0415f4cc6b",
+   "truth_sha1": "a0f6f4fed6ef4dda52fd1d31600294adbf1d83d4"
+  },
+  {
+   "id": "2955",
+   "split": "dev",
+   "category": "collection",
+   "html_sha1": "df61eb62da172c8e089e2a2e5372e60823f0ce10",
+   "truth_sha1": "cd630ea25197569829842dbbe4b9320bdf68c287"
+  },
+  {
+   "id": "2960",
+   "split": "dev",
+   "category": "collection",
+   "html_sha1": "05a69029bbfd6f4b28fc03b9630d3934da2de67c",
+   "truth_sha1": "ad5967c46b0e2771dea1e403eac047769d00589b"
+  },
+  {
+   "id": "3067",
+   "split": "dev",
+   "category": "collection",
+   "html_sha1": "6e35682d3d562c3a862321f422fb0e4aebdb005d",
+   "truth_sha1": "7966cc5b87ee5969c75e9e35977fd74dcee560fb"
+  },
+  {
+   "id": "4409",
+   "split": "dev",
+   "category": "documentation",
+   "html_sha1": "9102b14d62882b1c0747c84183805db275617b27",
+   "truth_sha1": "d23734e8fd75fba280919f62a7ce29316cae01f3"
+  },
+  {
+   "id": "2861",
+   "split": "dev",
+   "category": "documentation",
+   "html_sha1": "3e1bbe5b013ed2ccfcc30224b711509c0b5645a8",
+   "truth_sha1": "921504c90976c0e7ee4313c067b01922dc9181d1"
+  },
+  {
+   "id": "0239",
+   "split": "dev",
+   "category": "documentation",
+   "html_sha1": "0cc3cdf5daad699a45999520c64feed895545e5d",
+   "truth_sha1": "2ec03ff127ef23e8c2ed5e550fd20b4e03e36d71"
+  },
+  {
+   "id": "2867",
+   "split": "dev",
+   "category": "documentation",
+   "html_sha1": "0839a715bcc43dc11b6e3eadf4e60d7a04b3bf1e",
+   "truth_sha1": "cbcdf18d34ea374b6454b68f256e037ac907ffad"
+  },
+  {
+   "id": "0675",
+   "split": "dev",
+   "category": "documentation",
+   "html_sha1": "80b21f8c1333fbc7ad0563f1ab8a13c3dfa76ec4",
+   "truth_sha1": "d036bc856eb6620efc2400eee12dfb2d9068c4c5"
+  },
+  {
+   "id": "2871",
+   "split": "dev",
+   "category": "documentation",
+   "html_sha1": "f626fd767e8032febc85779537dcb38c523adb26",
+   "truth_sha1": "911b674da0a5a885a99789e870deb4edb106c2f0"
+  },
+  {
+   "id": "0689",
+   "split": "dev",
+   "category": "documentation",
+   "html_sha1": "d590a1ca3d585731473142e5d0331d845f8dddcd",
+   "truth_sha1": "96700b3193467dc1e3e317ddd9c17ee1b0fa6af1"
+  },
+  {
+   "id": "4403",
+   "split": "dev",
+   "category": "documentation",
+   "html_sha1": "02c967f475116881e11caba52c798265ad262020",
+   "truth_sha1": "56546cca3c0fa3bfd4afc7553b47111a88c1b952"
+  },
+  {
+   "id": "4411",
+   "split": "dev",
+   "category": "documentation",
+   "html_sha1": "ee335442a30dcf332e1f3e22b85e3ec9f95511cf",
+   "truth_sha1": "7565e2e884de80013c55affbce0342c0f0edc936"
+  },
+  {
+   "id": "2992",
+   "split": "dev",
+   "category": "documentation",
+   "html_sha1": "ed367d80c67cedf6e789fdf1995d292abcf2d94e",
+   "truth_sha1": "0b4165dcf7448a7ed0c87d31fc6d3e19249d7faf"
+  },
+  {
+   "id": "0529",
+   "split": "dev",
+   "category": "forum",
+   "html_sha1": "5237882babf4c213f891abc5c40434163efe3e1f",
+   "truth_sha1": "960cf243f67c46a85fde45769b6849e4a47a49d7"
+  },
+  {
+   "id": "0553",
+   "split": "dev",
+   "category": "forum",
+   "html_sha1": "002901c044f71167f7f8351f96015630e6cc1c7e",
+   "truth_sha1": "a5a71998bf6eb89681b4b0877f76e3ee26d7c6c3"
+  },
+  {
+   "id": "0534",
+   "split": "dev",
+   "category": "forum",
+   "html_sha1": "794d1b8322abf4b30fb25b07244f76d90eb80a9c",
+   "truth_sha1": "1891791dec2053a1cfce166f6fc96e76346c9501"
+  },
+  {
+   "id": "0517",
+   "split": "dev",
+   "category": "forum",
+   "html_sha1": "8a38c09a312c07aa72966e39c330c8a67ff41dc5",
+   "truth_sha1": "fda74619093a249ff189e28ae0ce2eeb01a79882"
+  },
+  {
+   "id": "0515",
+   "split": "dev",
+   "category": "forum",
+   "html_sha1": "d3b2176148668563f44219d040b0299687dba18e",
+   "truth_sha1": "7b511fd1a6fbbe7d4d8ec7bcb45259519ae21125"
+  },
+  {
+   "id": "0533",
+   "split": "dev",
+   "category": "forum",
+   "html_sha1": "72c0214a13fb6346a8dfdd0a8f35880475e51c28",
+   "truth_sha1": "87e6647c42139136f9c8105903abc69eec02e3bb"
+  },
+  {
+   "id": "1658",
+   "split": "dev",
+   "category": "forum",
+   "html_sha1": "156cfeb7220edab4bfc7b4c60a867a3f848fd811",
+   "truth_sha1": "5120c9174c0d32275ebc1d3996c48a6e27cd75ff"
+  },
+  {
+   "id": "1764",
+   "split": "dev",
+   "category": "forum",
+   "html_sha1": "0375020427e1efc86facaea77c4af59f6dafd8b2",
+   "truth_sha1": "cb6d6549974848218c16ad2ff00747331b8fb99a"
+  },
+  {
+   "id": "0526",
+   "split": "dev",
+   "category": "forum",
+   "html_sha1": "111bc7e4ba1fa75cbbee324bfd747933c688e7e1",
+   "truth_sha1": "db8811086748c822cedb1dd8d6deaa9a09a0f588"
+  },
+  {
+   "id": "0554",
+   "split": "dev",
+   "category": "forum",
+   "html_sha1": "5be438ad07720a7035ca770ecc390804548aa1bd",
+   "truth_sha1": "e077cad115301749a88680bb1f09819e24048f8d"
+  },
+  {
+   "id": "4829",
+   "split": "dev",
+   "category": "listing",
+   "html_sha1": "eb2ae391541d29a07c98bd536189b09e299fe2b2",
+   "truth_sha1": "ec55c0ce545f22077e3c79542cdf12d22b9dbd1e"
+  },
+  {
+   "id": "3011",
+   "split": "dev",
+   "category": "listing",
+   "html_sha1": "470400cecc2eef5300db5f5873662b780304abb4",
+   "truth_sha1": "edc2860099ffe6328ac1689c2024649c5f37a943"
+  },
+  {
+   "id": "4348",
+   "split": "dev",
+   "category": "listing",
+   "html_sha1": "2bbf412fa285f3b6724d6d680b0c7bb8f78d39f5",
+   "truth_sha1": "b3af81517629306c62cd5d18f3171c8229ecbbfc"
+  },
+  {
+   "id": "4120",
+   "split": "dev",
+   "category": "listing",
+   "html_sha1": "01bee797a42b74cee87e1bfee004d6870fa0256a",
+   "truth_sha1": "467ce20cdc4ddd78d3b23122cee689ab888ab701"
+  },
+  {
+   "id": "0265",
+   "split": "dev",
+   "category": "listing",
+   "html_sha1": "5d7bf0600d4be03f9c5c23756a345cd395122866",
+   "truth_sha1": "bda6fee034e0bab2d0387ac9ee50e2bb34e67a7a"
+  },
+  {
+   "id": "2965",
+   "split": "dev",
+   "category": "listing",
+   "html_sha1": "cb96393ce97d91b69078e2b4d414ad9fb898f583",
+   "truth_sha1": "ad0f18725f5f55c971645524b9d488313094f3a8"
+  },
+  {
+   "id": "0083",
+   "split": "dev",
+   "category": "listing",
+   "html_sha1": "4049cdc5c8f69f0dc4f030f3f6fbe2e56c9e9fb0",
+   "truth_sha1": "2ef2707f67182537384d72dfd47076ac178365dd"
+  },
+  {
+   "id": "4247",
+   "split": "dev",
+   "category": "listing",
+   "html_sha1": "e9ac0733e81d48f8a0d85737f90ee098bf326e3d",
+   "truth_sha1": "9610b54e4ecbd8edd750f2f1104ff739c2a4b51c"
+  },
+  {
+   "id": "0225",
+   "split": "dev",
+   "category": "listing",
+   "html_sha1": "fb7422ec447dc81e31fec66118c021f9e8aef9d1",
+   "truth_sha1": "62d3c983b70ce4c96629b11917a6dfbe7fb314c3"
+  },
+  {
+   "id": "4533",
+   "split": "dev",
+   "category": "listing",
+   "html_sha1": "23173d338c7609f38fc9df3c58d8b8d21a44f2b1",
+   "truth_sha1": "0e06c631a57d7321fe0406c67f79ca921b35816a"
+  },
+  {
+   "id": "2888",
+   "split": "dev",
+   "category": "product",
+   "html_sha1": "079acdcf59e6f2068b8d88106402c82cfda83316",
+   "truth_sha1": "633bace6d3329cac7e651c9f6a4c15834cda525e"
+  },
+  {
+   "id": "0593",
+   "split": "dev",
+   "category": "product",
+   "html_sha1": "1708aaaaedb55d94241ba1faf455d15687b87f39",
+   "truth_sha1": "e77b77467b898ff64bdf00a24d1a2bf163e67569"
+  },
+  {
+   "id": "2898",
+   "split": "dev",
+   "category": "product",
+   "html_sha1": "be81b1b8106a32e766ad9a2c4a97f6c10d5b70f3",
+   "truth_sha1": "aaf42587550e6047b0fb61ade143ef88317c52b5"
+  },
+  {
+   "id": "0624",
+   "split": "dev",
+   "category": "product",
+   "html_sha1": "c3f1fa507d9edfc345f0300b7e74efad64ed093e",
+   "truth_sha1": "46795aa113788d77e9772ae6a1365f8f613d7a98"
+  },
+  {
+   "id": "3079",
+   "split": "dev",
+   "category": "product",
+   "html_sha1": "368c10c841dbd354e52df63c407304cd83a30e10",
+   "truth_sha1": "43a56ce3b0389fa03ee84cc944d8d9852db52988"
+  },
+  {
+   "id": "3078",
+   "split": "dev",
+   "category": "product",
+   "html_sha1": "be4a261ecc2c96718cc71201de38c6f27432ca3c",
+   "truth_sha1": "6a1bdb976c79e74b5fa9d48c89178c120bb87b96"
+  },
+  {
+   "id": "0605",
+   "split": "dev",
+   "category": "product",
+   "html_sha1": "ee13de88af9262faa00c36e8b7fb3053e192dfca",
+   "truth_sha1": "2d839adfe0fa884da8b6a762e02a2a57fd8f9a63"
+  },
+  {
+   "id": "0603",
+   "split": "dev",
+   "category": "product",
+   "html_sha1": "d5080413e39a47c678e9911fee9d686e5ea9edf7",
+   "truth_sha1": "e358437c393ea80912e62024db2295d6d203fae5"
+  },
+  {
+   "id": "0629",
+   "split": "dev",
+   "category": "product",
+   "html_sha1": "7bc99038411e992db3f798cdbf1caaa9d0fbb8ab",
+   "truth_sha1": "ef3114fef00d12c829c6998fa626ca479436bed0"
+  },
+  {
+   "id": "0581",
+   "split": "dev",
+   "category": "product",
+   "html_sha1": "efc22e3412d81d682e9aa97db4ad68731d098ce0",
+   "truth_sha1": "3c8a2ab0dcf0d657203ac0c4c98092ba6ef623c4"
+  },
+  {
+   "id": "0095",
+   "split": "dev",
+   "category": "service",
+   "html_sha1": "81f3978ec2920d0acfb64b1aa0b6b9ffe4688b31",
+   "truth_sha1": "0d7187eded65dfb7b10b99c9519a884721925847"
+  },
+  {
+   "id": "2841",
+   "split": "dev",
+   "category": "service",
+   "html_sha1": "842f075d47d6bec684a19f87f1cf2e256b4b94f8",
+   "truth_sha1": "000deffa770d423b182602e8170c9e867613346d"
+  },
+  {
+   "id": "0168",
+   "split": "dev",
+   "category": "service",
+   "html_sha1": "61f8027ed032a077db5dc17e18c201659a7dfb3b",
+   "truth_sha1": "6dcf93767218b9fa1eb3a8582b91d198e14128af"
+  },
+  {
+   "id": "4477",
+   "split": "dev",
+   "category": "service",
+   "html_sha1": "92df08f88b000b35aaadc81df46c6dfcb8835094",
+   "truth_sha1": "9589e2bc7588b9d6fc86e21954b7877ee194153c"
+  },
+  {
+   "id": "0302",
+   "split": "dev",
+   "category": "service",
+   "html_sha1": "6fa86e008875d1d1bac1438d991452e1501304c9",
+   "truth_sha1": "66a4b69e36dc50fe69daf5e7a8537d8b08e213e6"
+  },
+  {
+   "id": "4764",
+   "split": "dev",
+   "category": "service",
+   "html_sha1": "2ac2b4f7b64ad6bd4cfa1926cb13987f2d718478",
+   "truth_sha1": "d07ed0d921d4c0e8adf6b5813a28fb35d73af431"
+  },
+  {
+   "id": "0135",
+   "split": "dev",
+   "category": "service",
+   "html_sha1": "88be763127d20ceb638778f1c8333e6f57bb499a",
+   "truth_sha1": "12db66451b8034ffe49c479651fc3a15c4910497"
+  },
+  {
+   "id": "0709",
+   "split": "dev",
+   "category": "service",
+   "html_sha1": "b184740f8bc59a03a01c2becea3eaf0f7a9ba340",
+   "truth_sha1": "9ae289b2537bc3e829cddf86a00a1007d4944805"
+  },
+  {
+   "id": "0695",
+   "split": "dev",
+   "category": "service",
+   "html_sha1": "3176db00bfbe91bbfd13302e7260e6f6f2871cfd",
+   "truth_sha1": "fcd790d1b98c7c0295fa4c3597fc20de401641bc"
+  },
+  {
+   "id": "4479",
+   "split": "dev",
+   "category": "service",
+   "html_sha1": "8f618fe03feac8c4b01d7d90e3b3e9e61d454164",
+   "truth_sha1": "6ae2672afb0fd0718cb45e254c6b13a478e1cfba"
+  }
+ ]
+}

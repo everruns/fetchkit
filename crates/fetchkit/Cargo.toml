@@ -76,6 +76,8 @@ sha2 = { workspace = true, optional = true }
 rand = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Loopback origin for the wcxb_bench example.
+tokio = { workspace = true, features = ["net", "io-util", "fs"] }
 # Self-signed TLS server for the shared-TLS-config verification test.
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "aws_lc_rs"] }
 wiremock = { workspace = true }

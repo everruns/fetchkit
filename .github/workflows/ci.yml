@@ -165,10 +165,37 @@ jobs:
         continue-on-error: true
 
   # Gate job for branch protection.
+  quality-bench:
+    name: Quality Benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache verified WCXB pages
+        uses: actions/cache@v6
+        with:
+          path: target/bench/wcxb/src
+          key: wcxb-${{ hashFiles('scripts/bench/wcxb-pages.json') }}
+      - name: Install scorer dependencies
+        run: python3 -m pip install --require-hashes -r scripts/bench/requirements.txt
+      - name: Prepare pinned pages
+        run: python3 scripts/bench/wcxb.py prepare
+      - name: Convert every page in every focus mode
+        run: cargo run --release -p fetchkit --example wcxb_bench
+      - name: Score and gate against baseline
+        run: python3 scripts/bench/wcxb.py score | tee -a "$GITHUB_STEP_SUMMARY"
+
   check:
     name: Check
     if: always()
-    needs: [lint, test, build, doc, examples, python]
+    needs: [lint, test, build, doc, examples, python, quality-bench]
     runs-on: ubuntu-latest
     steps:
       - name: Verify all jobs passed
@@ -178,7 +205,8 @@ jobs:
              [[ "${{ needs.build.result }}" != "success" ]] || \
              [[ "${{ needs.doc.result }}" != "success" ]] || \
              [[ "${{ needs.examples.result }}" != "success" ]] || \
-             [[ "${{ needs.python.result }}" != "success" ]]; then
+             [[ "${{ needs.python.result }}" != "success" ]] || \
+             [[ "${{ needs.quality-bench.result }}" != "success" ]]; then
             echo "One or more required jobs failed"
             exit 1
           fi

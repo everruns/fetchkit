@@ -46,6 +46,7 @@ Available knowledge:
 - `knowledge/integrations/agent-discovery.md` - Bounded agent resource discovery
 - `knowledge/security/threat-model.md` - Security threats and mitigations
 - `knowledge/security/bot-auth.md` - Web Bot Authentication design
+- `knowledge/operations/benchmarks.md` - WCXB quality gate, throughput, baseline
 - `knowledge/operations/maintenance.md` - Periodic maintenance checklist
 - `knowledge/operations/release-process.md` - Agent-driven release and publish workflow
 

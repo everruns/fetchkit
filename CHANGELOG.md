@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Testing
+
+- Offline extraction-quality benchmark on 70 pinned WCXB pages (`scripts/bench/wcxb.py`, `wcxb_bench` example): word F1, boilerplate and lost-content counts per focus mode, plus conversion and end-to-end throughput. CI gates quality against the committed baseline.
+
 ### Performance
 
 - `Tool` caches each site's agent-resource probes (`/llms.txt`, `/.well-known/...`) for 10 minutes (up to 256 sites) instead of sending ten extra HEAD requests with every Markdown fetch. `ToolBuilder::agent_probe_ttl` changes it; `Duration::ZERO` probes every time. `FetchOptions::agent_probe_cache` (new field) opts library callers in.
