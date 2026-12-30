@@ -87,8 +87,10 @@ Provide a builder to configure tool options, including:
     when present, must contain at least one non-whitespace character)
   - `content_focus: Option<String>` controls extraction before HTML conversion:
     - `"full"` or unset returns everything
-    - `"main"` strips semantic boilerplate
+    - `"main"` strips semantic boilerplate; a `<main>`/`<article>` holding under a
+      quarter of the page's non-boilerplate words is ignored (one card or teaser)
     - `"readable"` selects the densest article-like content block, falling back to `"main"`
+      when that block holds under a quarter of the page's non-boilerplate words
     - `"agent"` selects the best low-noise strategy for AI agents, currently readable-first then `"main"`
   - `if_none_match: Option<String>` (sets `If-None-Match` for conditional requests)
   - `if_modified_since: Option<String>` (sets `If-Modified-Since` for conditional requests)

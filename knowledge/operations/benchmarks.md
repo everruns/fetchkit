@@ -52,15 +52,18 @@ python3 scripts/bench/wcxb.py score --write-baseline # after an intended improve
 
 ## Baseline
 
-2026-12-30, main at `d3a0643`, 4 CPUs:
+2026-12-30, focus-fallback change on `1ed695a`, 4 CPUs:
 
 | mode | F1 | precision | recall | boilerplate out | lost > half |
 |---|---:|---:|---:|---:|---:|
-| full | 0.480 | 0.384 | 0.948 | 0.157 | 3 |
-| main | 0.624 | 0.550 | 0.887 | 0.651 | 8 |
-| readable / agent | 0.628 | 0.562 | 0.900 | 0.728 | 6 |
+| full | 0.497 | 0.385 | 0.976 | 0.132 | 1 |
+| main | 0.637 | 0.531 | 0.961 | 0.604 | 2 |
+| readable / agent | 0.656 | 0.552 | 0.954 | 0.687 | 2 |
 
-Throughput: 6.3 ms/page in-process (54 MB/s), 116 pages/s end to end.
+Before it (`d3a0643`): agent 0.628 F1 with 6 lost-half pages, main 0.624 / 8,
+full 0.480 / 3. Throughput: 6.3-7.4 ms/page in-process, 90-115 pages/s end to
+end (noisy on a shared 4-core VM). The remaining lost page with gold text,
+`0581`, is a product page whose readable pick drops the spec tables.
 
 ## External comparisons
 

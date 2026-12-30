@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+* **Focus fallback**: readable/agent picked tiny blocks (recall ~0.02 on WCXB service and article pages) and `main` trusted any `<main>`/`<article>`; both now need a quarter of the page's non-boilerplate words. Substantial `<noscript>` bodies are kept (Discourse forums served full mode an empty page). Agent F1 0.628 to 0.656, lost-half pages 6 to 2; baseline refreshed.
+
 * **Benchmarks**: new offline WCXB quality gate + throughput ([Benchmarks](operations/benchmarks.md)), baseline on d3a0643: agent F1 0.628, full 0.480; 116 pages/s end to end. Reader_bench (live pages) stays as is.
 * **Agent probe cache**: every Markdown fetch sent ten HEAD probes to the page's origin, so a 1,478-page site took ~16,000 requests. `Tool` now caches probe results per origin (bounded, TTL, shared in-flight); new threat TM-DOS-013.
 * **TLS config reuse**: building a reqwest client per request rebuilt rustls' platform verifier, which reloads all system root certificates; with 10 agent probes per Markdown fetch that was ~46% of CPU per page (callgrind, firecrawl-blood saved-docs benchmark). The rustls config is now built once per process; clients stay per request (TM-NET-003) and session resumption is off.

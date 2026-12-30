@@ -26,9 +26,70 @@ fn strip_raw_text(html: &str) -> Cow<'_, str> {
     let mut out: Option<String> = None;
     let mut copied = 0;
     let mut i = 0;
+    // Next `</noscript` close, cached so many unclosed opens stay linear.
+    let mut noscript_close: Option<Option<(usize, usize)>> = None;
+    // End of a kept <noscript> body: opens nested in it are dropped as bare tags,
+    // so a body is judged once (no quadratic rescans).
+    let mut kept_until = 0;
     while let Some(off) = bytes[i..].iter().position(|&b| b == b'<') {
         let start = i + off;
         let rest = &bytes[start + 1..];
+        if starts_with_tag_name(rest, "noscript") {
+            // A server-rendered page body inside <noscript> (Discourse forums) is
+            // what a client without JavaScript shows: keep its body, still
+            // scanned here for scripts and comments (no recursion). Short notices
+            // ("enable JavaScript") and tracking pixels go whole.
+            let body_start = find_ascii(bytes, start, b">").map_or(bytes.len(), |p| p + 1);
+            if start < kept_until {
+                let buf = out.get_or_insert_with(|| String::with_capacity(html.len()));
+                buf.push_str(&html[copied..start]);
+                copied = body_start;
+                i = body_start;
+                if i >= bytes.len() {
+                    break;
+                }
+                continue;
+            }
+            let close = match noscript_close {
+                Some(Some((close_start, _))) if close_start >= body_start => {
+                    noscript_close.unwrap()
+                }
+                Some(None) => None,
+                _ => {
+                    let found = raw_text_close(bytes, body_start, "noscript");
+                    noscript_close = Some(found);
+                    found
+                }
+            };
+            let body_end = close.map_or(bytes.len(), |(close_start, _)| close_start);
+            let buf = out.get_or_insert_with(|| String::with_capacity(html.len()));
+            buf.push_str(&html[copied..start]);
+            let inner = &html[body_start.min(body_end)..body_end];
+            let next = if is_substantial_noscript(inner) {
+                kept_until = body_end;
+                body_start
+            } else {
+                close.map_or(bytes.len(), |(_, end)| end)
+            };
+            copied = next;
+            i = next;
+            if i >= bytes.len() {
+                break;
+            }
+            continue;
+        }
+        if starts_with_close_tag(rest, "noscript") {
+            // Close of a kept <noscript> body: drop the stray tag.
+            let end = find_ascii(bytes, start, b">").map_or(bytes.len(), |p| p + 1);
+            let buf = out.get_or_insert_with(|| String::with_capacity(html.len()));
+            buf.push_str(&html[copied..start]);
+            copied = end;
+            i = end;
+            if i >= bytes.len() {
+                break;
+            }
+            continue;
+        }
         let end = if rest.starts_with(b"!--") {
             // Comment: runs to `-->` or end of input (`<!-->` and `<!--->` are empty comments).
             let body = start + 4;
@@ -79,14 +140,72 @@ fn starts_with_tag_name(rest: &[u8], name: &str) -> bool {
 /// End (exclusive) of a raw-text element whose name ends at `from`: past the `>`
 /// of its `</name` close tag, or end of input when unclosed.
 fn raw_text_end(bytes: &[u8], from: usize, name: &str) -> usize {
+    raw_text_close(bytes, from, name).map_or(bytes.len(), |(_, end)| end)
+}
+
+/// Start of the `</name` close tag at or after `from`, and the end past its `>`.
+fn raw_text_close(bytes: &[u8], from: usize, name: &str) -> Option<(usize, usize)> {
     let mut i = from;
     while let Some(p) = find_ascii(bytes, i, b"</") {
         if starts_with_tag_name(&bytes[p + 2..], name) {
-            return find_ascii(bytes, p + 2 + name.len(), b">").map_or(bytes.len(), |q| q + 1);
+            let end = find_ascii(bytes, p + 2 + name.len(), b">").map_or(bytes.len(), |q| q + 1);
+            return Some((p, end));
         }
         i = p + 2;
     }
-    bytes.len()
+    None
+}
+
+/// Words of text a `<noscript>` must hold, in block markup, to count as page content.
+const MIN_NOSCRIPT_CONTENT_WORDS: usize = 50;
+
+/// Cheap, non-recursive test: block markup plus enough words outside tags.
+fn is_substantial_noscript(inner: &str) -> bool {
+    let bytes = inner.as_bytes();
+    let has_blocks = ["p", "div", "article", "h1", "h2", "h3", "li", "table"]
+        .iter()
+        .any(|tag| {
+            let mut i = 0;
+            while let Some(p) = find_ascii(bytes, i, b"<") {
+                if starts_with_tag_name(&bytes[p + 1..], tag) {
+                    return true;
+                }
+                i = p + 1;
+            }
+            false
+        });
+    if !has_blocks {
+        return false;
+    }
+    count_text_words(bytes, MIN_NOSCRIPT_CONTENT_WORDS) >= MIN_NOSCRIPT_CONTENT_WORDS
+}
+
+/// Whitespace-separated words outside `<...>` tags, stopping at `cap`.
+fn count_text_words(bytes: &[u8], cap: usize) -> usize {
+    let (mut words, mut in_tag, mut in_word) = (0usize, false, false);
+    for &b in bytes {
+        match b {
+            b'<' => (in_tag, in_word) = (true, false),
+            b'>' => in_tag = false,
+            _ if in_tag => {}
+            _ if b.is_ascii_whitespace() => in_word = false,
+            _ => {
+                if !in_word {
+                    words += 1;
+                    if words >= cap {
+                        return words;
+                    }
+                }
+                in_word = true;
+            }
+        }
+    }
+    words
+}
+
+/// `</name` followed by a tag-name boundary.
+fn starts_with_close_tag(rest: &[u8], name: &str) -> bool {
+    rest.first() == Some(&b'/') && starts_with_tag_name(&rest[1..], name)
 }
 
 fn find_ascii(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
@@ -2059,13 +2178,17 @@ pub fn strip_boilerplate(html: &str) -> String {
     // Strategy: if <main> or <article> exists, extract just that content.
     // Otherwise, strip known boilerplate elements.
 
-    // Check if there's a <main> or <article> to focus on
+    let stripped = strip_boilerplate_elements(html);
+    // Check if there's a <main> or <article> to focus on, and that it holds the
+    // page's text rather than one of many posts or cards.
     if let Some(focused) = extract_main_content(html) {
-        return focused;
+        if holds_enough_text(&focused, &stripped) {
+            return focused;
+        }
     }
 
     // Fallback: strip boilerplate elements
-    strip_boilerplate_elements(html)
+    stripped
 }
 
 /// Extract the densest article-like content block for AI-agent consumption.
@@ -2079,8 +2202,26 @@ pub fn extract_readable_content(html: &str) -> Option<String> {
     let best = collect_best_readable_candidate(html)
         .filter(|candidate| candidate.word_count >= 20)
         .filter(|candidate| candidate.score >= 100)?;
+    let picked = strip_boilerplate_elements(&best.html);
+    // A block holding a small share of the page's non-boilerplate text is a
+    // wrong pick (one card, one post, a teaser): let callers fall back.
+    if !holds_enough_text(&picked, &strip_boilerplate_elements(html)) {
+        return None;
+    }
+    Some(picked)
+}
 
-    Some(strip_boilerplate_elements(&best.html))
+/// Share of a page's text a focused region must keep to be trusted (WCXB tuning).
+const MIN_FOCUS_TEXT_SHARE: f64 = 0.25;
+
+/// Words outside tags (input already has raw-text elements stripped).
+fn text_words(html: &str) -> usize {
+    count_text_words(html.as_bytes(), usize::MAX)
+}
+
+fn holds_enough_text(region: &str, whole: &str) -> bool {
+    let whole = text_words(whole);
+    whole == 0 || text_words(region) as f64 >= whole as f64 * MIN_FOCUS_TEXT_SHARE
 }
 
 const MAX_READABLE_CANDIDATES: usize = 64;
@@ -3710,5 +3851,92 @@ mod tests {
         assert!(md.contains('\u{201D}'), "Got: {}", md);
         assert!(md.contains('\u{2018}'), "Got: {}", md);
         assert!(md.contains('\u{2019}'), "Got: {}", md);
+    }
+
+    fn para(word: &str, n: usize) -> String {
+        format!("<p>{}</p>", vec![word; n].join(" "))
+    }
+
+    #[test]
+    fn test_readable_rejects_block_with_small_share_of_page() {
+        // One card article wins on score, but the page text lives elsewhere.
+        let html = format!(
+            "<body><article class=\"post\">{}</article><div>{}{}{}</div></body>",
+            para("card", 40),
+            para("story", 80),
+            para("story", 80),
+            para("story", 80)
+        );
+        assert!(extract_readable_content(&html).is_none());
+        let main = strip_boilerplate(&html);
+        assert!(main.contains("story"), "main must keep page text: {main}");
+    }
+
+    #[test]
+    fn test_readable_keeps_block_holding_most_text() {
+        let html = format!(
+            "<body><nav>{}</nav><article>{}{}</article></body>",
+            para("menu", 10),
+            para("story", 80),
+            para("story", 80)
+        );
+        let out = extract_readable_content(&html).expect("article picked");
+        assert!(out.contains("story") && !out.contains("menu"));
+    }
+
+    #[test]
+    fn test_main_falls_back_when_main_tag_is_tiny() {
+        let html = format!(
+            "<body><main>{}</main><div class=\"posts\">{}</div></body>",
+            para("teaser", 5),
+            para("thread", 200)
+        );
+        let out = strip_boilerplate(&html);
+        assert!(out.contains("thread"), "Got: {out}");
+    }
+
+    #[test]
+    fn test_substantial_noscript_kept_short_notice_dropped() {
+        let html = format!(
+            "<body><noscript>Please enable JavaScript</noscript><div id=\"app\"></div>\
+             <noscript data-path=\"/t/1\"><div>{}</div></noscript></body>",
+            para("reply", 60)
+        );
+        let text = html_to_text(&html);
+        assert!(text.contains("reply"), "Got: {text}");
+        assert!(!text.contains("enable JavaScript"), "Got: {text}");
+    }
+
+    #[test]
+    fn test_nested_and_repeated_noscript_is_linear() {
+        // TM-DOS: deep nesting / many unclosed opens must not recurse or go quadratic.
+        let body = para("word", 60);
+        let nested = format!(
+            "{}<div>{body}</div>{}",
+            "<noscript>".repeat(50_000),
+            "</noscript>".repeat(50_000)
+        );
+        let start = std::time::Instant::now();
+        let text = html_to_text(&nested);
+        assert!(text.contains("word"));
+        let open_only = format!("<div>{body}</div>{}", "<noscript>".repeat(100_000));
+        let _ = html_to_markdown(&open_only);
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn test_noscript_scripts_still_stripped_and_unclosed_is_bounded() {
+        let html = format!(
+            "<body><noscript><div>{}<script>alert('<x>')</script></div></noscript>",
+            para("reply", 60)
+        );
+        let text = html_to_text(&html);
+        assert!(
+            text.contains("reply") && !text.contains("alert"),
+            "Got: {text}"
+        );
+        // Unclosed noscript with a short body must not panic or leak.
+        let text = html_to_text("<p>a</p><noscript><img src=x>");
+        assert!(text.contains('a'));
     }
 }
