@@ -284,6 +284,25 @@ Provide a builder to configure tool options, including:
 - URL allow/block lists, host/port policy, DNS policy, redirect validation, body caps, and
   timeout behavior apply to every discovered page.
 
+### Custom Request Headers
+
+- `headers` (request field, tool argument, CLI `-H/--header 'Name: value'`, Python
+  `headers=`): at most 32; names are tokens up to 128 bytes, values up to 8 KiB without
+  control characters (tab allowed). `Host`, `Content-Length`, `Transfer-Encoding`,
+  hop-by-hop, `Expect`, proxy and bot-auth signature headers are refused with
+  `InvalidHeader` before any request. A custom `User-Agent`/`Accept` replaces fetchkit's.
+- Sent on the first origin only: a redirect to another origin keeps just `User-Agent`,
+  `Accept` and `Accept-Language` (bot-auth is re-signed per hop).
+- Only the default HTTP fetcher sends them; specialized fetchers build their own requests.
+  `crawl` pages carry them; `map` requests don't.
+
+### Several URLs (CLI)
+
+- `fetchkit fetch URL...` or `--urls-file FILE`: concurrent (`--concurrency`, default 5,
+  max 20), printed in input order; `-o json` gives JSON lines; a failed URL prints its
+  error (frontmatter or `{"url","error"}`), the rest continue, exit code 1. Library:
+  `batch_fetch_with_options`.
+
 ### Site Map
 
 - `fetchkit::map::map_with_options`, `Tool::map`, CLI `fetchkit map`, and the tool's

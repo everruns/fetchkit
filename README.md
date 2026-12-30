@@ -156,6 +156,13 @@ fetchkit fetch https://example.com --include-selector article --exclude-selector
 fetchkit map https://docs.example.com --limit 200 --include-path '^/guides/' --search install
 fetchkit map https://docs.example.com --sitemap only -o json
 
+# Several URLs at once (in order; JSON lines with -o json), or from a file
+fetchkit fetch https://example.com https://example.org --concurrency 4 -o json
+fetchkit fetch --urls-file urls.txt
+
+# Custom request headers (sent to the URL's origin only)
+fetchkit fetch https://example.com -H 'Accept-Language: uk' -H 'Cookie: session=...'
+
 # Crawl a whole site into Markdown files (resumable), politely
 fetchkit crawl https://docs.example.com --out ./site --limit 500 --include-path '^/guides/'
 fetchkit crawl https://docs.example.com --out ./site --limit 1000 --resume
@@ -332,6 +339,7 @@ response = tool.fetch("https://example.com")
 | `map` | bool? | Return the site's URLs (Markdown list in `content`, details in `map`) instead of the page |
 | `map_limit` | int? | Most URLs for `map`; default 100, max 500 (library/CLI: 5000) |
 | `map_search` | string? | With `map`: only URLs or link titles containing this text |
+| `headers` | object? | Extra request headers (`Authorization`, `Cookie`, `Accept-Language`, ...), sent to the URL's origin only; `Host`, `Content-Length`, hop-by-hop, proxy and signature headers are refused |
 | `include_selectors` | string[]? | CSS selectors of the only HTML elements to keep (`["article", ".docs"]`); applied before `content_focus` |
 | `exclude_selectors` | string[]? | CSS selectors of HTML elements to drop (`[".ads", "#comments"]`) |
 

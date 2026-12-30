@@ -65,6 +65,10 @@ pub enum FetchError {
     /// An include/exclude CSS selector that can't be used
     #[error("Invalid selector: {0}")]
     InvalidSelector(String),
+
+    /// A custom request header that can't be sent
+    #[error("Invalid header: {0}")]
+    InvalidHeader(String),
 }
 
 impl FetchError {
