@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- The paywall check searches the body with prebuilt SIMD `memmem` finders (~40% faster than 13 `str::contains` scans), and body reads arm one timeout timer instead of one per chunk.
+
 - HTML processing reads the page once for metadata and headings (was twice), finds JSON-LD scripts with a SIMD substring search, and the readable scan counts words per text run without copying candidates. Agent-mode processing on docs pages: ~3.9 → ~3.3 ms per page; output unchanged.
 
 - The HTML canonicalizer scans with `memchr` and byte checks instead of char patterns, and collects a tag's attributes only when the tag must be rewritten: ~60% fewer instructions, same output.
