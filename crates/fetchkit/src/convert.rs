@@ -1438,11 +1438,29 @@ pub(crate) fn extract_metadata_canonical(
     html: &str,
     json_ld: Vec<serde_json::Value>,
 ) -> PageMetadata {
+    metadata_walk(html, json_ld, None)
+}
+
+/// [`extract_metadata_canonical`] with `headings` filled in the same walk.
+pub(crate) fn extract_metadata_and_headings_canonical(
+    html: &str,
+    json_ld: Vec<serde_json::Value>,
+) -> PageMetadata {
+    let mut headings = HeadingCollector::default();
+    let mut meta = metadata_walk(html, json_ld, Some(&mut headings));
+    meta.headings = headings.headings;
+    meta
+}
+
+fn metadata_walk(
+    html: &str,
+    json_ld: Vec<serde_json::Value>,
+    mut headings: Option<&mut HeadingCollector>,
+) -> PageMetadata {
     let mut meta = PageMetadata::default();
     let mut in_title = false;
     let mut title_buf = String::new();
-    let mut in_skip_element = 0;
-    let mut skip_elements: Vec<String> = Vec::new();
+    let mut skip = SkipTracker::default();
     // Track current <a> href for link extraction
     let mut current_link_href: Option<String> = None;
     let mut current_link_text = String::new();
@@ -1450,7 +1468,10 @@ pub(crate) fn extract_metadata_canonical(
     for piece in pieces(html) {
         let (tag, tag_name, is_closing) = match piece {
             Piece::Text(text) => {
-                if in_skip_element == 0 {
+                if !skip.active() {
+                    if let Some(h) = headings.as_deref_mut() {
+                        h.text(text);
+                    }
                     if in_title {
                         push_decoded_text(&mut title_buf, text);
                     }
@@ -1465,22 +1486,11 @@ pub(crate) fn extract_metadata_canonical(
         let tag_name = &*tag_name;
         {
             // Skip dangerous elements
-            let skip_tags = ["script", "style", "noscript", "iframe", "svg"];
-            if skip_tags.contains(&tag_name) {
-                if is_closing {
-                    if let Some(pos) = skip_elements.iter().rposition(|t| t == tag_name) {
-                        skip_elements.remove(pos);
-                        in_skip_element = skip_elements.len();
-                    }
-                } else if !tag.ends_with('/') {
-                    skip_elements.push(tag_name.to_string());
-                    in_skip_element = skip_elements.len();
-                }
+            if skip.tag(tag, tag_name, is_closing) {
                 continue;
             }
-
-            if in_skip_element > 0 {
-                continue;
+            if let Some(h) = headings.as_deref_mut() {
+                h.tag(tag_name, is_closing);
             }
 
             match tag_name {
@@ -1593,62 +1603,87 @@ pub fn extract_headings(html: &str) -> Vec<String> {
 
 /// [`extract_headings`] on already-canonical HTML.
 pub(crate) fn extract_headings_canonical(html: &str) -> Vec<String> {
-    let mut headings = Vec::new();
-    let mut in_heading: Option<u8> = None; // heading level 1-6
-    let mut heading_buf = String::new();
-    let mut in_skip_element = 0;
-    let mut skip_elements: Vec<String> = Vec::new();
-
+    let mut headings = HeadingCollector::default();
+    let mut skip = SkipTracker::default();
     for piece in pieces(html) {
-        let (tag, tag_name, is_closing) = match piece {
+        match piece {
             Piece::Text(text) => {
-                if in_skip_element == 0 && in_heading.is_some() {
-                    push_decoded_text(&mut heading_buf, text);
+                if !skip.active() {
+                    headings.text(text);
                 }
-                continue;
             }
-            Piece::Tag { tag, name, closing } => (tag, name, closing),
-        };
-        let tag_name = &*tag_name;
-        {
-            let skip_tags = ["script", "style", "noscript", "iframe", "svg"];
-            if skip_tags.contains(&tag_name) {
-                if is_closing {
-                    if let Some(pos) = skip_elements.iter().rposition(|t| t == tag_name) {
-                        skip_elements.remove(pos);
-                        in_skip_element = skip_elements.len();
-                    }
-                } else if !tag.ends_with('/') {
-                    skip_elements.push(tag_name.to_string());
-                    in_skip_element = skip_elements.len();
-                }
-                continue;
-            }
-
-            if in_skip_element > 0 {
-                continue;
-            }
-
-            if let Some(level) = heading_level(tag_name) {
-                if is_closing {
-                    if in_heading == Some(level) {
-                        let text = heading_buf.trim().to_string();
-                        if !text.is_empty() && headings.len() < 200 {
-                            let prefix = "#".repeat(level as usize);
-                            headings.push(format!("{} {}", prefix, text));
-                        }
-                        in_heading = None;
-                        heading_buf.clear();
-                    }
-                } else {
-                    in_heading = Some(level);
-                    heading_buf.clear();
+            Piece::Tag { tag, name, closing } => {
+                if !skip.tag(tag, &name, closing) {
+                    headings.tag(&name, closing);
                 }
             }
         }
     }
+    headings.headings
+}
 
-    headings
+/// Open `script`/`style`/`noscript`/`iframe`/`svg` elements, shared by the
+/// metadata and heading walks.
+#[derive(Default)]
+struct SkipTracker {
+    open: Vec<String>,
+}
+
+impl SkipTracker {
+    fn active(&self) -> bool {
+        !self.open.is_empty()
+    }
+
+    /// Track `tag`; true when the walk must ignore it (a skip tag, or inside one).
+    fn tag(&mut self, tag: &str, name: &str, closing: bool) -> bool {
+        if ["script", "style", "noscript", "iframe", "svg"].contains(&name) {
+            if closing {
+                if let Some(pos) = self.open.iter().rposition(|t| t == name) {
+                    self.open.remove(pos);
+                }
+            } else if !tag.ends_with('/') {
+                self.open.push(name.to_string());
+            }
+            return true;
+        }
+        self.active()
+    }
+}
+
+/// `#`-prefixed h1-h6 texts (at most 200).
+#[derive(Default)]
+struct HeadingCollector {
+    headings: Vec<String>,
+    level: Option<u8>,
+    buf: String,
+}
+
+impl HeadingCollector {
+    fn text(&mut self, text: &str) {
+        if self.level.is_some() {
+            push_decoded_text(&mut self.buf, text);
+        }
+    }
+
+    fn tag(&mut self, name: &str, closing: bool) {
+        let Some(level) = heading_level(name) else {
+            return;
+        };
+        if closing {
+            if self.level == Some(level) {
+                let text = self.buf.trim();
+                if !text.is_empty() && self.headings.len() < 200 {
+                    self.headings
+                        .push(format!("{} {}", "#".repeat(level as usize), text));
+                }
+                self.level = None;
+                self.buf.clear();
+            }
+        } else {
+            self.level = Some(level);
+            self.buf.clear();
+        }
+    }
 }
 
 fn heading_level(tag_name: &str) -> Option<u8> {
@@ -1892,16 +1927,20 @@ const MAX_JSON_LD_KEPT_BYTES: usize = 16 * 1024;
 /// Parsed `<script type="application/ld+json">` blocks. Invalid JSON is skipped.
 pub(crate) fn extract_json_ld(html: &str) -> Vec<serde_json::Value> {
     let lower = html.to_ascii_lowercase();
+    let lower = lower.as_bytes();
+    // SIMD substring search: this runs over every raw page.
+    let open_finder = memchr::memmem::Finder::new(b"<script");
+    let close_finder = memchr::memmem::Finder::new(b"</script");
     let mut blocks = Vec::new();
     let mut from = 0;
     while blocks.len() < MAX_JSON_LD_BLOCKS {
-        let Some(start) = lower[from..].find("<script").map(|i| from + i) else {
+        let Some(start) = open_finder.find(&lower[from..]).map(|i| from + i) else {
             break;
         };
-        let Some(tag_end) = lower[start..].find('>').map(|i| start + i) else {
+        let Some(tag_end) = memchr::memchr(b'>', &lower[start..]).map(|i| start + i) else {
             break;
         };
-        let Some(close) = lower[tag_end..].find("</script").map(|i| tag_end + i) else {
+        let Some(close) = close_finder.find(&lower[tag_end..]).map(|i| tag_end + i) else {
             break;
         };
         from = close;
@@ -3382,6 +3421,21 @@ mod tests {
                 html.len()
             );
         }
+    }
+
+    #[test]
+    fn test_metadata_and_headings_walk_matches_separate_walks() {
+        let html = canonicalize(
+            r#"<html lang="en"><head><title>T &amp; U</title><script>var h="<h1>x</h1>"</script></head><body><h1>One <a href="/a">link</a></h1><svg><h2>skip</h2></svg><h2>Two</h2><h3>open<h4>nested</h4></h3><a href="/b">B</a></body></html>"#,
+        );
+        let merged = extract_metadata_and_headings_canonical(&html, Vec::new());
+        let mut separate = extract_metadata_canonical(&html, Vec::new());
+        separate.headings = extract_headings_canonical(&html);
+        assert_eq!(
+            serde_json::to_value(&merged).unwrap(),
+            serde_json::to_value(&separate).unwrap()
+        );
+        assert_eq!(merged.headings, vec!["# One link", "## Two", "#### nested"]);
     }
 
     #[test]
