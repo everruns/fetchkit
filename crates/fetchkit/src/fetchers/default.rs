@@ -1446,7 +1446,8 @@ fn compute_quality_signal(
     } else {
         link_count as f32 / word_count as f32
     };
-    let lower = content.to_lowercase();
+    // ASCII lowering suffices: every wall phrase is ASCII.
+    let lower = content.to_ascii_lowercase();
 
     if status_code >= 400 {
         push_warning(&mut warnings, "http_error");
@@ -1579,7 +1580,9 @@ const PAYWALL_INDICATORS: &[&str] = &[
 
 /// Heuristic paywall detection from raw HTML.
 fn detect_paywall(html: &str) -> bool {
-    let lower = html.to_lowercase();
+    // Decision: ASCII lowering (indicators are ASCII). Unicode `to_lowercase` of the
+    // whole body was ~19% of a fetch's CPU on 335 KB pages.
+    let lower = html.to_ascii_lowercase();
     PAYWALL_INDICATORS
         .iter()
         .any(|indicator| lower.contains(indicator))
@@ -1593,6 +1596,15 @@ mod tests {
     use crate::types::FetchRequest;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[test]
+    fn test_detect_paywall_ignores_case_without_unicode_lowering() {
+        assert!(detect_paywall("<p>SUBSCRIBE TO CONTINUE reading</p>"));
+        assert!(detect_paywall(
+            "<p>Ünïcödé text, then Subscribe to continue</p>"
+        ));
+        assert!(!detect_paywall("<p>Free article about subscriptions</p>"));
+    }
 
     struct BinaryIntegrityProcessor;
 

@@ -315,14 +315,20 @@ impl ContentProcessor for HtmlProcessor {
         let mut metadata = extract_metadata_canonical(&page, json_ld);
         metadata.headings = extract_headings_canonical(&page);
 
-        let html = if input.selection.is_empty() {
-            page
-        } else {
-            canonicalize(&input.selection.apply(&raw)).into_owned()
+        // Full focus hands the page to the Markdown converter as served (markkit
+        // parses it with html5ever and treats noscript/comments its own way).
+        let selected = (!input.selection.is_empty()).then(|| input.selection.apply(&raw));
+        if input.content_focus == ContentFocus::Full {
+            let html = selected.unwrap_or(raw);
+            return Ok(self.finish(&input, metadata, html, "full"));
+        }
+        let html = match selected {
+            None => page,
+            Some(selected) => canonicalize(&selected).into_owned(),
         };
         let (focused_html, extraction_method) = match input.content_focus {
-            ContentFocus::Full => (html, "full"),
-            ContentFocus::Main => {
+            // Full returned above.
+            ContentFocus::Full | ContentFocus::Main => {
                 let stripped = strip_boilerplate_canonical(&html);
                 (main_content_canonical(&html, stripped), "main")
             }
@@ -343,6 +349,19 @@ impl ContentProcessor for HtmlProcessor {
             }
         };
 
+        Ok(self.finish(&input, metadata, focused_html, extraction_method))
+    }
+}
+
+impl HtmlProcessor {
+    /// Serialize focused HTML in the requested format and attach metadata.
+    fn finish(
+        &self,
+        input: &ContentProcessorInput,
+        mut metadata: PageMetadata,
+        focused_html: String,
+        extraction_method: &str,
+    ) -> ProcessedContent {
         let (format, content) = match input.output_format {
             ContentOutputFormat::Markdown => {
                 let markdown = self.markdown_converter.convert(&focused_html, &input.url);
@@ -358,12 +377,12 @@ impl ContentProcessor for HtmlProcessor {
         };
         metadata.extraction_method = Some(extraction_method.to_string());
 
-        Ok(ProcessedContent {
+        ProcessedContent {
             format: Some(format.to_string()),
             content: Some(filter_excessive_newlines(&content)),
             metadata: (!metadata.is_empty()).then_some(metadata),
             ..Default::default()
-        })
+        }
     }
 }
 
@@ -511,6 +530,47 @@ mod tests {
         assert_eq!(
             result.content.as_deref(),
             Some("converted by stub for https://example.com/article")
+        );
+    }
+
+    struct EchoConverter;
+
+    impl HtmlToMarkdownConverter for EchoConverter {
+        fn convert(&self, html: &str, _base_url: &Url) -> String {
+            html.to_string()
+        }
+    }
+
+    async fn echo(focus: ContentFocus) -> String {
+        HtmlProcessor::new(Box::new(EchoConverter))
+            .process(ContentProcessorInput {
+                url: Url::parse("https://example.com/").unwrap(),
+                content_type: Some("text/html".to_string()),
+                body: Bytes::from_static(
+                    b"<body><!-- note --><script>x()</script><main><p>Body text</p></main></body>",
+                ),
+                output_format: ContentOutputFormat::Markdown,
+                content_focus: focus,
+                selection: Default::default(),
+            })
+            .await
+            .unwrap()
+            .content
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn full_focus_converts_page_as_served() {
+        // Full hands markkit the original page; focus modes read the canonical one.
+        let full = echo(ContentFocus::Full).await;
+        assert!(
+            full.contains("<!-- note -->") && full.contains("<script>"),
+            "{full}"
+        );
+        let main = echo(ContentFocus::Main).await;
+        assert!(
+            main.contains("Body text") && !main.contains("<script"),
+            "{main}"
         );
     }
 
