@@ -92,5 +92,8 @@ mira-eval = "0.5"
 # HTML robustness tests: property generators and html5ever as the reference parser.
 proptest = "1"
 scraper = "0.27"
+# html_backends experiment: markkit as the HTML backend (option D).
+markkit = { workspace = true, features = ["html"] }
+html5ever = "0.39"
 # Builds in-memory DOCX/XLSX fixtures for document tests.
 zip = { workspace = true, features = ["deflate"] }
