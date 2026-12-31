@@ -27,6 +27,10 @@ pub struct ContentProcessorInput {
     pub content_type: Option<String>,
     /// Response body after fetchkit's timeout and size limits were applied.
     pub body: Bytes,
+    /// `body` already decoded to text by fetchkit's charset rules
+    /// ([`crate::charset::decode`]), when the caller has it. Processors that read
+    /// text use it instead of decoding `body` again; `None` means decode `body`.
+    pub text: Option<String>,
     /// Requested textual representation.
     pub output_format: ContentOutputFormat,
     /// HTML content-selection strategy.
@@ -304,9 +308,12 @@ impl ContentProcessor for HtmlProcessor {
 
     async fn process(
         &self,
-        input: ContentProcessorInput,
+        mut input: ContentProcessorInput,
     ) -> Result<ProcessedContent, ContentProcessorError> {
-        let raw = crate::charset::decode(&input.body, input.content_type.as_deref());
+        let raw = match input.text.take() {
+            Some(text) => text,
+            None => crate::charset::decode(&input.body, input.content_type.as_deref()),
+        };
         // Converters that read, pick and render the raw page in one step (markkit's
         // parsed page) take Markdown requests without selectors; anything else, or a
         // converter error, uses fetchkit's own scanners below.
@@ -510,6 +517,7 @@ mod tests {
                 body: Bytes::from_static(
                     br#"<html><head><title>Example</title></head><body><nav>Menu</nav><main><h1>Article</h1><p>Useful text.</p></main></body></html>"#,
                 ),
+                text: None,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Main,
                 selection: Default::default(),
@@ -536,6 +544,7 @@ mod tests {
                 body: Bytes::from_static(
                     br#"<nav>Menu</nav><main><p>Useful <strong>HTML</strong>.</p></main>"#,
                 ),
+                text: None,
                 output_format: ContentOutputFormat::Raw,
                 content_focus: ContentFocus::Main,
                 selection: Default::default(),
@@ -558,6 +567,7 @@ mod tests {
                 url: Url::parse("https://example.com/article").unwrap(),
                 content_type: Some("text/html".to_string()),
                 body: Bytes::from_static(b"<p>Ignored by stub</p>"),
+                text: None,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Full,
                 selection: Default::default(),
@@ -587,6 +597,7 @@ mod tests {
                 body: Bytes::from_static(
                     b"<body><!-- note --><script>x()</script><main><p>Body text</p></main></body>",
                 ),
+                text: None,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: focus,
                 selection: Default::default(),
@@ -621,6 +632,7 @@ mod tests {
                 url: Url::parse("https://example.com/document").unwrap(),
                 content_type: Some("application/pdf".to_string()),
                 body: text_pdf("Hello from PDF"),
+                text: None,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Full,
                 selection: Default::default(),

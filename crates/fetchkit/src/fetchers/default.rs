@@ -700,6 +700,7 @@ impl Fetcher for DefaultFetcher {
                     url: parsed_final_url,
                     content_type: meta.content_type.clone(),
                     body: processor_body,
+                    text: Some(content),
                     output_format,
                     content_focus: ContentFocus::for_output(
                         request.content_focus.as_deref(),
