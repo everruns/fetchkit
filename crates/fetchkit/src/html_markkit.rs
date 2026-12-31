@@ -169,11 +169,7 @@ impl MarkkitHtmlToMarkdownConverter {
 
 impl HtmlToMarkdownConverter for MarkkitHtmlToMarkdownConverter {
     fn convert(&self, html: &str, base_url: &Url) -> String {
-        let mut builder = markkit::Markkit::builder()
-            .base_url(base_url.as_str())
-            .include_hidden_content(self.include_hidden_content);
-        builder.exclude_selectors = vec!["script".into(), "style".into()];
-        match builder.build().extract_html_sync(html) {
+        match self.markkit(base_url).extract_html_sync(html) {
             Ok(markdown) => markdown,
             Err(_) => BuiltinHtmlToMarkdownConverter.convert(html, base_url),
         }
@@ -181,6 +177,26 @@ impl HtmlToMarkdownConverter for MarkkitHtmlToMarkdownConverter {
 
     fn convert_canonical(&self, html: &str, base_url: &Url) -> String {
         self.convert(&slim_attributes(html), base_url)
+    }
+
+    fn render_page(
+        &self,
+        html: &str,
+        base_url: &Url,
+        focus: crate::content::ContentFocus,
+    ) -> Option<crate::RenderedPage> {
+        crate::html_page::render_markdown(&self.markkit(base_url), html, base_url.as_str(), focus)
+    }
+}
+
+impl MarkkitHtmlToMarkdownConverter {
+    fn markkit(&self, base_url: &Url) -> markkit::Markkit {
+        let mut builder = markkit::Markkit::builder()
+            .base_url(base_url.as_str())
+            .include_hidden_content(self.include_hidden_content)
+            .html_renderer(markkit::HtmlRenderer::Auto);
+        builder.exclude_selectors = vec!["script".into(), "style".into()];
+        builder.build()
     }
 }
 

@@ -915,6 +915,7 @@ mod tests {
                 url: Url::parse(url).unwrap(),
                 content_type: Some(content_type.to_string()),
                 body,
+                text: None,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Full,
                 selection: Default::default(),

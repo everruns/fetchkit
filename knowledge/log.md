@@ -2,6 +2,8 @@
 
 ## 2026-12-31
 
+* **markkit parses, fetchkit picks**: with markkit's `parse_html_page` (markkit #162), Markdown output without selectors no longer runs fetchkit's tokenizer, boilerplate strip or readable scan: markkit parses the raw page once, fetchkit walks its events for metadata and candidate counts, picks a node and markkit renders it. Design agreed with markkit after measuring that fetchkit's five passes cost ~1.8 ms of ~3.3 ms per docs page; a fetchkit-side event tokenizer was dropped in favour of markkit owning HTML parsing. Saved-docs processing 3.32 → 2.53 ms/page; raw pages that markkit's streaming builder rejects fall back to html5ever (~4 ms), so WCXB-type pages got slower (2.80 → 3.35 ms). Gate is WCXB no regression rather than byte identity. See [Fetchers](foundations/fetchers.md), TM-CONV-001.
+
 * **markkit renders HTML Markdown**: `HtmlProcessor` defaults to `MarkkitHtmlToMarkdownConverter` (`html-markkit` feature); fetchkit's focus modes still choose the content. Picked from the `html_backends` experiment on 1,358 WCXB dev pages: html5ever under fetchkit's own rules changed nothing and doubled time; markkit end to end (its own main-content detection) scored lower; fetchkit focus + markkit rendering scored best after markkit fixes for form, span, noscript, card and sibling-div wrappers (markkit #143). New threat TM-CONV-006 (hidden-text injection): hidden content skipped by default. See [Fetchers](foundations/fetchers.md), [Threat Model](security/threat-model.md).
 
 ## 2026-12-30

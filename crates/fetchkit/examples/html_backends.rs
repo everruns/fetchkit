@@ -102,6 +102,7 @@ async fn run(
         url: url.clone(),
         content_type: Some("text/html".into()),
         body,
+        text: None,
         output_format: ContentOutputFormat::Markdown,
         content_focus: focus,
         selection: Default::default(),

@@ -27,6 +27,10 @@ pub struct ContentProcessorInput {
     pub content_type: Option<String>,
     /// Response body after fetchkit's timeout and size limits were applied.
     pub body: Bytes,
+    /// `body` already decoded to text by fetchkit's charset rules
+    /// ([`crate::charset::decode`]), when the caller has it. Processors that read
+    /// text use it instead of decoding `body` again; `None` means decode `body`.
+    pub text: Option<String>,
     /// Requested textual representation.
     pub output_format: ContentOutputFormat,
     /// HTML content-selection strategy.
@@ -304,9 +308,24 @@ impl ContentProcessor for HtmlProcessor {
 
     async fn process(
         &self,
-        input: ContentProcessorInput,
+        mut input: ContentProcessorInput,
     ) -> Result<ProcessedContent, ContentProcessorError> {
-        let raw = crate::charset::decode(&input.body, input.content_type.as_deref());
+        let raw = match input.text.take() {
+            Some(text) => text,
+            None => crate::charset::decode(&input.body, input.content_type.as_deref()),
+        };
+        // Converters that read, pick and render the raw page in one step (markkit's
+        // parsed page) take Markdown requests without selectors; anything else, or a
+        // converter error, uses fetchkit's own scanners below.
+        if input.output_format == ContentOutputFormat::Markdown && input.selection.is_empty() {
+            if let Some(page) =
+                self.markdown_converter
+                    .render_page(&raw, &input.url, input.content_focus)
+            {
+                return Ok(self.finish_markdown(&input, page));
+            }
+        }
+
         // Decision: tokenize once. Every stage below reads the canonical page
         // (each public converter entry point would canonicalize again), and focus
         // modes share one boilerplate-stripped copy.
@@ -353,6 +372,31 @@ impl ContentProcessor for HtmlProcessor {
 }
 
 impl HtmlProcessor {
+    /// Attach metadata to Markdown a converter already rendered for the focus.
+    fn finish_markdown(
+        &self,
+        input: &ContentProcessorInput,
+        page: crate::RenderedPage,
+    ) -> ProcessedContent {
+        let crate::RenderedPage {
+            mut metadata,
+            markdown,
+            method,
+        } = page;
+        let markdown = if input.content_focus == ContentFocus::Full {
+            markdown
+        } else {
+            crate::edges::trim_edges(&markdown)
+        };
+        metadata.extraction_method = Some(method.to_string());
+        ProcessedContent {
+            format: Some("markdown".to_string()),
+            content: Some(filter_excessive_newlines(&markdown)),
+            metadata: (!metadata.is_empty()).then_some(metadata),
+            ..Default::default()
+        }
+    }
+
     /// Serialize focused HTML in the requested format and attach metadata.
     fn finish(
         &self,
@@ -473,6 +517,7 @@ mod tests {
                 body: Bytes::from_static(
                     br#"<html><head><title>Example</title></head><body><nav>Menu</nav><main><h1>Article</h1><p>Useful text.</p></main></body></html>"#,
                 ),
+                text: None,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Main,
                 selection: Default::default(),
@@ -499,6 +544,7 @@ mod tests {
                 body: Bytes::from_static(
                     br#"<nav>Menu</nav><main><p>Useful <strong>HTML</strong>.</p></main>"#,
                 ),
+                text: None,
                 output_format: ContentOutputFormat::Raw,
                 content_focus: ContentFocus::Main,
                 selection: Default::default(),
@@ -521,6 +567,7 @@ mod tests {
                 url: Url::parse("https://example.com/article").unwrap(),
                 content_type: Some("text/html".to_string()),
                 body: Bytes::from_static(b"<p>Ignored by stub</p>"),
+                text: None,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Full,
                 selection: Default::default(),
@@ -550,6 +597,7 @@ mod tests {
                 body: Bytes::from_static(
                     b"<body><!-- note --><script>x()</script><main><p>Body text</p></main></body>",
                 ),
+                text: None,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: focus,
                 selection: Default::default(),
@@ -584,6 +632,7 @@ mod tests {
                 url: Url::parse("https://example.com/document").unwrap(),
                 content_type: Some("application/pdf".to_string()),
                 body: text_pdf("Hello from PDF"),
+                text: None,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Full,
                 selection: Default::default(),

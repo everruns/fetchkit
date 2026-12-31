@@ -93,6 +93,8 @@ pub mod file_saver;
 pub mod headers;
 #[cfg(feature = "html-markkit")]
 mod html_markkit;
+#[cfg(feature = "html-markkit")]
+mod html_page;
 mod html_syntax;
 pub mod map;
 pub mod probe_cache;
@@ -112,7 +114,7 @@ pub use content::{
 pub use convert::{
     extract_headings, extract_metadata, extract_readable_content, html_to_markdown,
     html_to_markdown_with_base_url, html_to_text, strip_boilerplate,
-    BuiltinHtmlToMarkdownConverter, HtmlToMarkdownConverter,
+    BuiltinHtmlToMarkdownConverter, HtmlToMarkdownConverter, RenderedPage,
 };
 pub use dns::DnsPolicy;
 pub use documents::{

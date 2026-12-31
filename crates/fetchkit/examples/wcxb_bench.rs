@@ -98,6 +98,7 @@ async fn main() {
                 url: format!("{base}/{id}.html").parse().unwrap(),
                 content_type: Some("text/html".into()),
                 body: pages[id].clone(),
+                text: None,
                 output_format: ContentOutputFormat::Markdown,
                 content_focus: ContentFocus::Full,
                 selection: Default::default(),
