@@ -11,9 +11,9 @@ use thiserror::Error;
 use url::Url;
 
 use crate::convert::{
-    extract_headings_canonical, extract_json_ld, extract_metadata_canonical,
-    filter_excessive_newlines, html_to_text, main_content_canonical, readable_content_canonical,
-    strip_boilerplate_canonical, HtmlToMarkdownConverter,
+    extract_json_ld, extract_metadata_and_headings_canonical, filter_excessive_newlines,
+    html_to_text, main_content_canonical, readable_content_canonical, strip_boilerplate_canonical,
+    HtmlToMarkdownConverter,
 };
 use crate::documents::{DocumentConversion, DocumentProcessor};
 use crate::html_syntax::canonicalize;
@@ -312,8 +312,7 @@ impl ContentProcessor for HtmlProcessor {
         // modes share one boilerplate-stripped copy.
         let json_ld = extract_json_ld(&raw);
         let page = canonicalize(&raw).into_owned();
-        let mut metadata = extract_metadata_canonical(&page, json_ld);
-        metadata.headings = extract_headings_canonical(&page);
+        let metadata = extract_metadata_and_headings_canonical(&page, json_ld);
 
         // Full focus hands the page to the Markdown converter as served (markkit
         // parses it with html5ever and treats noscript/comments its own way).

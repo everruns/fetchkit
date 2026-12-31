@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- HTML processing reads the page once for metadata and headings (was twice), finds JSON-LD scripts with a SIMD substring search, and the readable scan counts words per text run without copying candidates. Agent-mode processing on docs pages: ~3.9 → ~3.3 ms per page; output unchanged.
+
 - The HTML canonicalizer scans with `memchr` and byte checks instead of char patterns, and collects a tag's attributes only when the tag must be rewritten: ~60% fewer instructions, same output.
 
 - Boilerplate stripping copies kept HTML in runs and finds tags with `memchr`; the per-tag `role` check no longer scans every attribute window. Focused-page processing uses ~19% fewer instructions with identical output.
