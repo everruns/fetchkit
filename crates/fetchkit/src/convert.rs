@@ -12,7 +12,6 @@
 
 use crate::html_syntax::canonicalize;
 use crate::types::{AgentResource, PageLink, PageMetadata};
-use std::collections::HashMap;
 use url::Url;
 
 /// Converts HTML into Markdown independently of retrieval and content extraction.
@@ -2061,193 +2060,59 @@ struct ReadableCandidateScore {
 }
 
 // Decision (TM-DOS-006 / TM-CONV-002): readable extraction is linear in the
-// body size. Matching closes for each tag name come from one forward pass
-// (`match_tag_pairs`) instead of a scan per candidate, every substring search
-// resumes from a cached position, and the bytes handed to
-// `score_readable_candidate` are capped at `MAX_SCORED_BYTES_FACTOR` times the
-// document (nested containers would otherwise re-score the same text once per
-// nesting level). `'<article>' * N + '</article>'` was O(N * len).
-
+// body size. One forward pass (`TextIndex::build`) pairs candidate opens with
+// their closes and records running text counts at every tag, so each candidate
+// is scored by subtracting two counts. The scored-bytes budget below is kept so
+// candidate choice matches the earlier per-candidate conversion.
 /// Total candidate bytes scored, as a multiple of the document length.
 const MAX_SCORED_BYTES_FACTOR: usize = 8;
 
+/// Readable candidate tags, in scoring order (earlier names win the budget first).
+const READABLE_CANDIDATE_TAGS: [&[u8]; 4] = [b"article", b"main", b"section", b"div"];
+
 fn collect_best_readable_candidate(html: &str) -> Option<ReadableCandidate> {
     let lower = html.to_ascii_lowercase();
-    let mut best = None;
-    let mut budget = ScanBudget {
-        scored_count: 0,
-        scored_bytes_left: html.len().saturating_mul(MAX_SCORED_BYTES_FACTOR),
-    };
+    let (index, mut pairs) = TextIndex::build(lower.as_bytes());
+    // Same order as one scan per tag name: by name rank, then document order.
+    pairs.sort_unstable_by_key(|pair| (pair.rank, pair.open));
+    let mut best: Option<ReadableCandidate> = None;
+    let mut scored_count = 0usize;
+    let mut scored_bytes_left = html.len().saturating_mul(MAX_SCORED_BYTES_FACTOR);
 
-    for tag_name in ["article", "main", "section", "div"] {
-        collect_best_tag_candidate(html, &lower, tag_name, &mut best, &mut budget);
-        if budget.exhausted() {
+    for pair in pairs {
+        if scored_count >= MAX_READABLE_CANDIDATES || scored_bytes_left == 0 {
             break;
         }
-    }
-
-    best
-}
-
-/// Work left for one readable-extraction pass.
-struct ScanBudget {
-    scored_count: usize,
-    scored_bytes_left: usize,
-}
-
-impl ScanBudget {
-    fn exhausted(&self) -> bool {
-        self.scored_count >= MAX_READABLE_CANDIDATES || self.scored_bytes_left == 0
-    }
-}
-
-/// Finds `needle` at or after a position that only moves forward, reusing the
-/// previous hit while it is still ahead, so a run of lookups costs one scan.
-struct ForwardFind<'a> {
-    hay: &'a str,
-    needle: &'a str,
-    // `None`: not searched yet; `Some(None)`: no more hits.
-    cached: Option<Option<usize>>,
-}
-
-impl<'a> ForwardFind<'a> {
-    fn new(hay: &'a str, needle: &'a str) -> Self {
-        Self {
-            hay,
-            needle,
-            cached: None,
-        }
-    }
-
-    fn at_or_after(&mut self, from: usize) -> Option<usize> {
-        match self.cached {
-            Some(None) => return None,
-            Some(Some(hit)) if hit >= from => return Some(hit),
-            _ => {}
-        }
-        let hit = self
-            .hay
-            .get(from..)
-            .and_then(|rest| rest.find(self.needle))
-            .map(|i| from + i);
-        self.cached = Some(hit);
-        hit
-    }
-}
-
-/// Whether the byte after a `<name` prefix ends the tag name.
-fn ends_tag_name(lower: &str, after_name: usize) -> bool {
-    lower[after_name..]
-        .chars()
-        .next()
-        .map(|ch| ch.is_ascii_whitespace() || ch == '>' || ch == '/')
-        .unwrap_or(false)
-}
-
-fn collect_best_tag_candidate(
-    html: &str,
-    lower: &str,
-    tag_name: &str,
-    best: &mut Option<ReadableCandidate>,
-    budget: &mut ScanBudget,
-) {
-    let open_prefix = format!("<{tag_name}");
-    let pairs = match_tag_pairs(lower, tag_name);
-    let mut opens = ForwardFind::new(lower, &open_prefix);
-    let mut gts = ForwardFind::new(lower, ">");
-    let mut search_start = 0usize;
-
-    while !budget.exhausted() {
-        let Some(tag_start) = opens.at_or_after(search_start) else {
-            break;
-        };
-        let after_name = tag_start + open_prefix.len();
-        if after_name >= lower.len() {
-            break;
-        }
-        if !ends_tag_name(lower, after_name) {
-            search_start = after_name;
+        let open_tag = &html[pair.open + 1..pair.open_end];
+        if pair.rank == 3 && !looks_like_content_container(open_tag) {
             continue;
         }
-
-        let Some(open_end) = gts.at_or_after(tag_start) else {
-            break;
-        };
-        let open_tag = &html[tag_start + 1..open_end];
-
-        if tag_name == "div" && !looks_like_content_container(open_tag) {
-            search_start = open_end + 1;
-            continue;
-        }
-
-        let Some(&close_start) = pairs.get(&tag_start) else {
-            // Self-closing or never closed: no content to score.
-            search_start = open_end + 1;
-            continue;
-        };
-        let inner = &html[open_end + 1..close_start];
-        budget.scored_bytes_left = budget.scored_bytes_left.saturating_sub(inner.len().max(1));
-        if let Some(score) = score_readable_candidate(open_tag, inner) {
-            budget.scored_count += 1;
-            let replace_best = best
-                .as_ref()
-                .map(|candidate| score.score > candidate.score)
-                .unwrap_or(true);
-            if replace_best {
-                *best = Some(ReadableCandidate {
+        let inner = &html[pair.open_end + 1..pair.close];
+        scored_bytes_left = scored_bytes_left.saturating_sub(inner.len().max(1));
+        if let Some(score) =
+            score_readable_candidate(open_tag, index.between(pair.open, pair.close))
+        {
+            scored_count += 1;
+            if best.as_ref().is_none_or(|b| score.score > b.score) {
+                best = Some(ReadableCandidate {
                     html: inner.to_string(),
                     score: score.score,
                     word_count: score.word_count,
                 });
             }
         }
-
-        search_start = open_end + 1;
     }
+
+    best
 }
 
-/// Pairs each `<tag_name ...>` start offset with the offset of its matching
-/// `</tag_name`, in one forward pass with a stack. Self-closing (`/>`) opens
-/// take no part in nesting; unmatched opens get no entry.
-fn match_tag_pairs(lower: &str, tag_name: &str) -> HashMap<usize, usize> {
-    let open_prefix = format!("<{tag_name}");
-    let close_prefix = format!("</{tag_name}");
-    let mut opens = ForwardFind::new(lower, &open_prefix);
-    let mut closes = ForwardFind::new(lower, &close_prefix);
-    let mut gts = ForwardFind::new(lower, ">");
-    let mut pairs = HashMap::new();
-    let mut stack: Vec<usize> = Vec::new();
-    let mut cursor = 0usize;
-
-    while let Some(close) = closes.at_or_after(cursor) {
-        match opens.at_or_after(cursor) {
-            Some(open) if open < close => {
-                let after_name = open + open_prefix.len();
-                if ends_tag_name(lower, after_name) {
-                    let Some(end) = gts.at_or_after(open) else {
-                        break;
-                    };
-                    if !lower[open..=end].ends_with("/>") {
-                        stack.push(open);
-                    }
-                    cursor = end + 1;
-                } else {
-                    cursor = after_name;
-                }
-            }
-            _ => {
-                if let Some(open) = stack.pop() {
-                    pairs.insert(open, close);
-                }
-                let Some(end) = gts.at_or_after(close) else {
-                    break;
-                };
-                cursor = end + 1;
-            }
-        }
-    }
-
-    pairs
+/// A closed candidate element: `<` of its start tag, that tag's `>`, `<` of its end tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TagPair {
+    rank: usize,
+    open: usize,
+    open_end: usize,
+    close: usize,
 }
 
 fn looks_like_content_container(open_tag: &str) -> bool {
@@ -2274,21 +2139,17 @@ fn looks_like_content_container(open_tag: &str) -> bool {
         && !negative.iter().any(|needle| lower.contains(needle))
 }
 
-fn score_readable_candidate(open_tag: &str, html: &str) -> Option<ReadableCandidateScore> {
-    let text = html_to_text(html);
-    let word_count = text.split_whitespace().count();
+fn score_readable_candidate(open_tag: &str, stats: TextStats) -> Option<ReadableCandidateScore> {
+    let TextStats {
+        words: word_count,
+        link_words: link_word_count,
+        paragraphs: paragraph_count,
+        headings: heading_count,
+    } = stats;
     if word_count == 0 {
         return None;
     }
 
-    let link_word_count = link_text_word_count(html);
-    let paragraph_count = html.matches("<p").count() + html.matches("<P").count();
-    let heading_count = html.matches("<h1").count()
-        + html.matches("<h2").count()
-        + html.matches("<h3").count()
-        + html.matches("<H1").count()
-        + html.matches("<H2").count()
-        + html.matches("<H3").count();
     let lower_tag = open_tag.to_lowercase();
     let semantic_bonus = if lower_tag.starts_with("article") {
         120
@@ -2333,44 +2194,123 @@ fn looks_like_boilerplate(lower_tag: &str) -> bool {
     .any(|needle| lower_tag.contains(needle))
 }
 
-fn link_text_word_count(html: &str) -> usize {
-    let mut words = 0usize;
-    let mut chars = html.chars().peekable();
-    let mut in_link = false;
-    let mut link_text = String::new();
+/// Text counts of a span of canonical HTML, as used to score readable candidates.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct TextStats {
+    /// Whitespace-separated words of visible text (tags break words).
+    words: usize,
+    /// Words inside `<a>` elements.
+    link_words: usize,
+    /// Start tags whose name begins with `p`.
+    paragraphs: usize,
+    /// `h1`-`h3` start tags.
+    headings: usize,
+}
 
-    while let Some(c) = chars.next() {
-        if c == '<' {
-            let mut tag = String::new();
-            while let Some(&next) = chars.peek() {
-                if next == '>' {
-                    chars.next();
-                    break;
-                }
-                tag.push(chars.next().unwrap());
-            }
+impl std::ops::Sub for TextStats {
+    type Output = Self;
+    fn sub(self, rhs: Self) -> Self {
+        Self {
+            words: self.words - rhs.words,
+            link_words: self.link_words - rhs.link_words,
+            paragraphs: self.paragraphs - rhs.paragraphs,
+            headings: self.headings - rhs.headings,
+        }
+    }
+}
 
-            let tag_lower = tag.to_lowercase();
-            let tag_name = if let Some(stripped) = tag_lower.strip_prefix('/') {
-                stripped.split_whitespace().next().unwrap_or("")
-            } else {
-                tag_lower.split_whitespace().next().unwrap_or("")
-            };
-            if tag_name == "a" {
-                if tag_lower.starts_with('/') {
-                    words += link_text.split_whitespace().count();
-                    link_text.clear();
-                    in_link = false;
-                } else {
-                    in_link = true;
+// Decision: candidates are scored from running counts taken at every tag start in
+// one pass, so a candidate costs a subtraction instead of converting its text
+// (nested containers re-converted the page up to 8 times: ~28 ms of a 335 KB page).
+/// Running [`TextStats`] before each `<` of a lowercased canonical document.
+struct TextIndex {
+    /// (offset of `<`, counts of everything before it), in offset order.
+    marks: Vec<(usize, TextStats)>,
+}
+
+impl TextIndex {
+    /// One pass: running counts at every tag, and matched candidate pairs
+    /// (self-closing opens take no part; unmatched opens get no pair).
+    fn build(lower: &[u8]) -> (Self, Vec<TagPair>) {
+        let mut marks = Vec::new();
+        let mut pairs = Vec::new();
+        let mut open_stacks: [Vec<(usize, usize)>; 4] = Default::default();
+        let mut now = TextStats::default();
+        let (mut in_word, mut link_depth, mut hidden_depth) = (false, 0usize, 0usize);
+        let mut i = 0;
+        while i < lower.len() {
+            let b = lower[i];
+            if b != b'<' {
+                if b.is_ascii_whitespace() {
+                    in_word = false;
+                } else if !in_word && hidden_depth == 0 {
+                    in_word = true;
+                    now.words += 1;
+                    if link_depth > 0 {
+                        now.link_words += 1;
+                    }
+                }
+                i += 1;
+                continue;
+            }
+            marks.push((i, now));
+            in_word = false;
+            let end = lower[i..]
+                .iter()
+                .position(|&c| c == b'>')
+                .map_or(lower.len(), |p| i + p + 1);
+            let tag = &lower[i + 1..end.saturating_sub(1).max(i + 1)];
+            let closing = tag.first() == Some(&b'/');
+            let name_start = usize::from(closing);
+            let name_len = tag[name_start..]
+                .iter()
+                .position(|c| c.is_ascii_whitespace() || *c == b'/' || *c == b'>')
+                .unwrap_or(tag.len() - name_start);
+            let name = &tag[name_start..name_start + name_len];
+            let self_closing = tag.ends_with(b"/");
+            if let Some(rank) = READABLE_CANDIDATE_TAGS.iter().position(|t| *t == name) {
+                if closing {
+                    if let Some((open, open_end)) = open_stacks[rank].pop() {
+                        pairs.push(TagPair {
+                            rank,
+                            open,
+                            open_end,
+                            close: i,
+                        });
+                    }
+                } else if !self_closing && end <= lower.len() && lower[end - 1] == b'>' {
+                    open_stacks[rank].push((i, end - 1));
                 }
             }
-        } else if in_link {
-            decode_entity(c, &mut chars).push_to(&mut link_text);
+            match (name, closing) {
+                (b"a", false) if !self_closing => link_depth += 1,
+                (b"a", true) => link_depth = link_depth.saturating_sub(1),
+                (b"head" | b"svg" | b"template", false) if !self_closing => hidden_depth += 1,
+                (b"head" | b"svg" | b"template", true) => {
+                    hidden_depth = hidden_depth.saturating_sub(1)
+                }
+                (b"h1" | b"h2" | b"h3", false) => now.headings += 1,
+                (n, false) if n.first() == Some(&b'p') => now.paragraphs += 1,
+                _ => {}
+            }
+            i = end;
+        }
+        marks.push((lower.len(), now));
+        (Self { marks }, pairs)
+    }
+
+    fn at(&self, offset: usize) -> TextStats {
+        match self.marks.binary_search_by_key(&offset, |&(at, _)| at) {
+            Ok(i) => self.marks[i].1,
+            // Offsets come from tag starts; anything else rounds to the mark before.
+            Err(i) => self.marks[i.saturating_sub(1)].1,
         }
     }
 
-    words
+    /// Counts from the tag starting at `open` up to the `<` at `close`.
+    fn between(&self, open: usize, close: usize) -> TextStats {
+        self.at(close) - self.at(open)
+    }
 }
 
 /// Extract content from `<main>` or `<article>` tag if present.
@@ -2508,74 +2448,92 @@ const BOILERPLATE_TAGS: &[&str] = &["nav", "footer", "aside", "header"];
 const BOILERPLATE_ROLES: &[&str] = &["navigation", "banner", "contentinfo", "complementary"];
 
 /// Strip known boilerplate elements from HTML.
+///
+/// Copies text and tags as slices (no per-char pushes or per-tag allocations);
+/// input is canonical, so every `<` opens a tag ending at the next `>`.
 fn strip_boilerplate_elements(html: &str) -> String {
-    let mut output = String::new();
-    let mut chars = html.chars().peekable();
+    let bytes = html.as_bytes();
+    let mut output = String::with_capacity(html.len());
     let mut skip_depth = 0i32;
-    let mut skip_tag: Option<String> = None;
+    let mut skip_tag: &[u8] = b"";
+    let mut i = 0;
 
-    while let Some(c) = chars.next() {
-        if c == '<' {
-            let mut tag = String::new();
-            while let Some(&next) = chars.peek() {
-                if next == '>' {
-                    chars.next();
-                    break;
-                }
-                tag.push(chars.next().unwrap());
+    while i < bytes.len() {
+        let Some(lt) = find_byte(bytes, i, b'<') else {
+            if skip_depth == 0 {
+                output.push_str(&html[i..]);
             }
+            break;
+        };
+        if skip_depth == 0 {
+            output.push_str(&html[i..lt]);
+        }
+        let (tag_end, next) = match find_byte(bytes, lt + 1, b'>') {
+            Some(gt) => (gt, gt + 1),
+            None => (bytes.len(), bytes.len()),
+        };
+        let tag = &html[lt + 1..tag_end];
+        let tb = tag.as_bytes();
+        let is_closing = tb.first() == Some(&b'/');
+        let name_from = usize::from(is_closing);
+        let name_len = tb[name_from..]
+            .iter()
+            .position(|c| c.is_ascii_whitespace())
+            .unwrap_or(tb.len() - name_from);
+        let name = &tb[name_from..name_from + name_len];
+        let self_closing = tag.ends_with('/');
+        i = next;
 
-            let tag_lower = tag.to_lowercase();
-            let is_closing = tag_lower.starts_with('/');
-            let tag_name = if is_closing {
-                tag_lower[1..].split_whitespace().next().unwrap_or("")
-            } else {
-                tag_lower.split_whitespace().next().unwrap_or("")
-            };
-
-            // Track skip state
-            if let Some(ref target) = skip_tag {
-                if tag_name == target.as_str() {
-                    if is_closing {
-                        skip_depth -= 1;
-                        if skip_depth == 0 {
-                            skip_tag = None;
-                            continue;
-                        }
-                    } else if !tag.ends_with('/') {
-                        skip_depth += 1;
-                    }
+        if skip_depth > 0 {
+            if name.eq_ignore_ascii_case(skip_tag) {
+                if is_closing {
+                    skip_depth -= 1;
+                } else if !self_closing {
+                    skip_depth += 1;
                 }
-                continue; // Skip everything inside boilerplate
             }
+            continue;
+        }
 
-            // Check if this tag should be skipped
-            if !is_closing && !tag.ends_with('/') {
-                let is_boilerplate_tag = BOILERPLATE_TAGS.contains(&tag_name);
-                let is_boilerplate_role = extract_attribute(&tag, "role")
+        if !is_closing && !self_closing {
+            let is_boilerplate_tag = BOILERPLATE_TAGS
+                .iter()
+                .any(|t| name.eq_ignore_ascii_case(t.as_bytes()));
+            let is_boilerplate_role = !is_boilerplate_tag
+                && contains_ascii_ci(tb, b"role")
+                && extract_attribute(tag, "role")
                     .map(|r| {
                         BOILERPLATE_ROLES
                             .iter()
                             .any(|br| r.eq_ignore_ascii_case(br))
                     })
                     .unwrap_or(false);
-
-                if is_boilerplate_tag || is_boilerplate_role {
-                    skip_tag = Some(tag_name.to_string());
-                    skip_depth = 1;
-                    continue;
-                }
+            if is_boilerplate_tag || is_boilerplate_role {
+                skip_tag = name;
+                skip_depth = 1;
+                continue;
             }
-
-            output.push('<');
-            output.push_str(&tag);
-            output.push('>');
-        } else if skip_tag.is_none() {
-            output.push(c);
         }
+
+        output.push('<');
+        output.push_str(tag);
+        output.push('>');
     }
 
     output
+}
+
+fn find_byte(bytes: &[u8], from: usize, needle: u8) -> Option<usize> {
+    bytes
+        .get(from..)?
+        .iter()
+        .position(|&b| b == needle)
+        .map(|p| from + p)
+}
+
+fn contains_ascii_ci(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
 }
 
 #[cfg(test)]
@@ -3387,13 +3345,31 @@ mod tests {
     }
 
     #[test]
-    fn test_match_tag_pairs_nesting_and_self_closing() {
+    fn test_candidate_pairs_nesting_and_self_closing() {
         let html = "<div><div/><div>a</div><divx></div>b</div>";
-        let pairs = match_tag_pairs(html, "div");
+        let (_, pairs) = TextIndex::build(html.as_bytes());
+        let find = |open| pairs.iter().find(|p| p.open == open).map(|p| p.close);
         // `<divx>` is not a div, so its `</div>` closes the outer one.
-        assert_eq!(pairs.get(&0), Some(&29));
-        assert_eq!(pairs.get(&11), Some(&17));
-        assert!(!pairs.contains_key(&5), "self-closing has no pair");
+        assert_eq!(find(0), Some(29));
+        assert_eq!(find(11), Some(17));
+        assert_eq!(find(5), None, "self-closing has no pair");
+    }
+
+    #[test]
+    fn test_text_index_counts_between_tags() {
+        let html = "<div>one <a href=x>two three</a><p>four</p><h2>five</h2><svg>no</svg></div>";
+        let (index, pairs) = TextIndex::build(html.as_bytes());
+        let div = pairs.iter().find(|p| p.open == 0).unwrap();
+        let stats = index.between(div.open, div.close);
+        assert_eq!(
+            stats,
+            TextStats {
+                words: 5,
+                link_words: 2,
+                paragraphs: 1,
+                headings: 1
+            }
+        );
     }
 
     #[test]
