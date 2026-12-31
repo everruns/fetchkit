@@ -468,23 +468,31 @@ fn is_substantial_noscript(inner: &str) -> bool {
 
 /// Whitespace-separated words outside `<...>` tags, stopping at `cap`.
 pub(crate) fn count_text_words(bytes: &[u8], cap: usize) -> usize {
-    let (mut words, mut in_tag, mut in_word) = (0usize, false, false);
-    for &b in bytes {
-        match b {
-            b'<' => (in_tag, in_word) = (true, false),
-            b'>' => in_tag = false,
-            _ if in_tag => {}
-            _ if b.is_ascii_whitespace() => in_word = false,
-            _ => {
-                if !in_word {
-                    words += 1;
-                    if words >= cap {
-                        return words;
-                    }
-                }
-                in_word = true;
+    let (mut words, mut in_word) = (0usize, false);
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'<' {
+            // Tags hold no words.
+            in_word = false;
+            match memchr::memchr(b'>', &bytes[i + 1..]) {
+                Some(p) => i += p + 2,
+                None => break,
             }
+            continue;
         }
+        if b == b'>' {
+            // A stray `>` neither counts nor splits a word.
+        } else if b.is_ascii_whitespace() {
+            in_word = false;
+        } else if !in_word {
+            words += 1;
+            if words >= cap {
+                return words;
+            }
+            in_word = true;
+        }
+        i += 1;
     }
     words
 }
@@ -516,6 +524,18 @@ fn end_tag(html: &str, lt: usize, w: &mut Rewriter<'_>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn count_text_words_skips_tags_and_stray_gt() {
+        assert_eq!(
+            count_text_words(b"<p class=\"a b c\">one two</p> three", usize::MAX),
+            3
+        );
+        assert_eq!(count_text_words(b"a > b a>b", usize::MAX), 3);
+        assert_eq!(count_text_words(b"x<y z", usize::MAX), 1);
+        assert_eq!(count_text_words(b"a<b>c", usize::MAX), 2);
+        assert_eq!(count_text_words(b"a b c d", 2), 2);
+    }
 
     fn canon(s: &str) -> String {
         canonicalize(s).into_owned()
