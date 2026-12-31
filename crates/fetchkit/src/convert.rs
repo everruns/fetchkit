@@ -2104,7 +2104,7 @@ pub(crate) fn readable_content_canonical(html: &str, stripped: &str) -> Option<S
     let best = collect_best_readable_candidate(html)
         .filter(|candidate| candidate.word_count >= 20)
         .filter(|candidate| candidate.score >= 100)?;
-    let picked = strip_boilerplate_elements(&best.html);
+    let picked = strip_boilerplate_elements(best.html);
     // A block holding a small share of the page's non-boilerplate text is a
     // wrong pick (one card, one post, a teaser): let callers fall back.
     if !holds_enough_text(&picked, stripped) {
@@ -2129,8 +2129,8 @@ fn holds_enough_text(region: &str, whole: &str) -> bool {
 const MAX_READABLE_CANDIDATES: usize = 64;
 
 #[derive(Debug)]
-struct ReadableCandidate {
-    html: String,
+struct ReadableCandidate<'a> {
+    html: &'a str,
     score: i64,
     word_count: usize,
 }
@@ -2152,7 +2152,7 @@ const MAX_SCORED_BYTES_FACTOR: usize = 8;
 /// Readable candidate tags, in scoring order (earlier names win the budget first).
 const READABLE_CANDIDATE_TAGS: [&[u8]; 4] = [b"article", b"main", b"section", b"div"];
 
-fn collect_best_readable_candidate(html: &str) -> Option<ReadableCandidate> {
+fn collect_best_readable_candidate(html: &str) -> Option<ReadableCandidate<'_>> {
     let lower = html.to_ascii_lowercase();
     let (index, mut pairs) = TextIndex::build(lower.as_bytes());
     // Same order as one scan per tag name: by name rank, then document order.
@@ -2177,7 +2177,7 @@ fn collect_best_readable_candidate(html: &str) -> Option<ReadableCandidate> {
             scored_count += 1;
             if best.as_ref().is_none_or(|b| score.score > b.score) {
                 best = Some(ReadableCandidate {
-                    html: inner.to_string(),
+                    html: inner,
                     score: score.score,
                     word_count: score.word_count,
                 });
@@ -2198,12 +2198,11 @@ struct TagPair {
 }
 
 fn looks_like_content_container(open_tag: &str) -> bool {
-    let lower = open_tag.to_lowercase();
-    let positive = [
+    const POSITIVE: [&str; 10] = [
         "article", "content", "entry", "main", "markdown", "post", "prose", "readme", "story",
         "text",
     ];
-    let negative = [
+    const NEGATIVE: [&str; 11] = [
         "ad",
         "banner",
         "breadcrumb",
@@ -2216,9 +2215,15 @@ fn looks_like_content_container(open_tag: &str) -> bool {
         "share",
         "sidebar",
     ];
-
-    positive.iter().any(|needle| lower.contains(needle))
-        && !negative.iter().any(|needle| lower.contains(needle))
+    if !open_tag.is_ascii() {
+        // Unicode lowering can map non-ASCII letters to ASCII (Kelvin sign → k).
+        let lower = open_tag.to_lowercase();
+        return POSITIVE.iter().any(|needle| lower.contains(needle))
+            && !NEGATIVE.iter().any(|needle| lower.contains(needle));
+    }
+    let lower = open_tag.to_ascii_lowercase();
+    POSITIVE.iter().any(|needle| lower.contains(needle))
+        && !NEGATIVE.iter().any(|needle| lower.contains(needle))
 }
 
 fn score_readable_candidate(open_tag: &str, stats: TextStats) -> Option<ReadableCandidateScore> {
@@ -2321,18 +2326,23 @@ impl TextIndex {
         let (mut in_word, mut link_depth, mut hidden_depth) = (false, 0usize, 0usize);
         let mut i = 0;
         while i < lower.len() {
-            let b = lower[i];
-            if b != b'<' {
-                if b.is_ascii_whitespace() {
-                    in_word = false;
-                } else if !in_word && hidden_depth == 0 {
-                    in_word = true;
-                    now.words += 1;
+            if lower[i] != b'<' {
+                // A text run up to the next tag: count word starts in one tight loop.
+                let end = memchr::memchr(b'<', &lower[i..]).map_or(lower.len(), |p| i + p);
+                if hidden_depth == 0 {
+                    let mut starts = 0usize;
+                    for &b in &lower[i..end] {
+                        let ws = b.is_ascii_whitespace();
+                        starts += usize::from(!ws && !in_word);
+                        in_word = !ws;
+                    }
+                    now.words += starts;
                     if link_depth > 0 {
-                        now.link_words += 1;
+                        now.link_words += starts;
                     }
                 }
-                i += 1;
+                // Hidden text counts nothing; every tag resets `in_word` anyway.
+                i = end;
                 continue;
             }
             marks.push((i, now));
