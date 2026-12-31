@@ -19,6 +19,14 @@ use url::Url;
 pub trait HtmlToMarkdownConverter: Send + Sync {
     /// Convert HTML while resolving relative navigation against `base_url`.
     fn convert(&self, html: &str, base_url: &Url) -> String;
+
+    /// Convert HTML that fetchkit's tokenizer already canonicalized (focused
+    /// content: every `<` opens a tag that ends at the next `>`, no comments,
+    /// scripts or raw text). Converters may take shortcuts this allows; the
+    /// default is [`Self::convert`].
+    fn convert_canonical(&self, html: &str, base_url: &Url) -> String {
+        self.convert(html, base_url)
+    }
 }
 
 /// Fetchkit's built-in native HTML-to-Markdown converter.

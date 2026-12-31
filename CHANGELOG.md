@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Before markkit renders focused HTML, fetchkit drops the attributes markkit never reads (utility classes, `data-*`, event handlers), which were over half the bytes html5ever tokenized on docs pages. Markdown output is unchanged (byte-identical on the WCXB slice in every focus mode); rendering takes about 25% less time. Converters get this through the new `HtmlToMarkdownConverter::convert_canonical` hook (defaults to `convert`).
+
 - The paywall check lowercased the whole page with Unicode case mapping on every fetch, about a fifth of fetch CPU on large pages; it now lowercases ASCII only (all indicators are ASCII). The `<main>`/`<article>`/`role="main"` lookup walks slices instead of rebuilding every tag. Full focus again hands the Markdown converter the page as served (the previous change gave it the tokenizer-cleaned page, which cost markkit 0.005 precision on WCXB). About 30% more pages per second on firecrawl-blood's saved-docs benchmark (398 to 518 on 4 cores).
 
 - HTML pages are tokenized once per fetch instead of once per stage (metadata, headings, focus), focus modes share one boilerplate-stripped copy, and the metadata/heading passes read slices instead of building a string per tag. HTML processing in `agent` focus drops from 12.6 to 6.1 ms on a 335 KB docs page with identical output.
