@@ -13,9 +13,128 @@
 //!   converter always does.
 //! - A markkit error (resource limit) falls back to the built-in converter, so a page
 //!   never comes back empty because of the renderer.
+//! - Focused (canonical) HTML loses the attributes markkit never reads before parsing:
+//!   utility-class and data attributes were ~57% of the bytes html5ever tokenized on
+//!   docs pages. The kept list mirrors markkit 0.4's `attr(..)` reads; class keeps
+//!   only the tokens markkit matches (code language, KaTeX, footnotes). Output is
+//!   unchanged (checked on WCXB); update the list when markkit reads a new attribute.
 
 use crate::convert::{BuiltinHtmlToMarkdownConverter, HtmlToMarkdownConverter};
+use std::borrow::Cow;
 use url::Url;
+
+/// Attributes markkit reads (besides `class`, filtered by [`kept_class_token`]).
+const MARKKIT_ATTRIBUTES: &[&str] = &[
+    "href",
+    "src",
+    "alt",
+    "title",
+    "id",
+    "role",
+    "type",
+    "checked",
+    "start",
+    "value",
+    "style",
+    "hidden",
+    "aria-hidden",
+    "colspan",
+    "rowspan",
+    "align",
+    "display",
+    "encoding",
+    "lang",
+    "xml:lang",
+    "rel",
+    "name",
+    "content",
+    "property",
+    "itemprop",
+    "http-equiv",
+    "data-footnote-ref",
+    "data-footnote-backref",
+    "data-footnotes",
+    "data-w",
+];
+
+/// Class tokens markkit matches: code language, KaTeX math, footnotes.
+fn kept_class_token(token: &str) -> bool {
+    token.starts_with("language-")
+        || token.starts_with("lang-")
+        || token.starts_with("katex")
+        || token.starts_with("footnote")
+}
+
+/// Canonical HTML with every attribute markkit ignores removed. Borrows the input
+/// when nothing is dropped.
+fn slim_attributes(html: &str) -> Cow<'_, str> {
+    let bytes = html.as_bytes();
+    let mut out: Option<String> = None;
+    let mut copied = 0;
+    let mut i = 0;
+    while let Some(lt) = bytes[i..].iter().position(|&b| b == b'<').map(|p| i + p) {
+        let Some(gt) = bytes[lt..].iter().position(|&b| b == b'>').map(|p| lt + p) else {
+            break;
+        };
+        i = gt + 1;
+        let tag = &html[lt + 1..gt];
+        let name_len = tag
+            .bytes()
+            .position(|b| b.is_ascii_whitespace() || b == b'/')
+            .unwrap_or(tag.len());
+        if tag.starts_with('/') || name_len == tag.len() {
+            continue;
+        }
+        let attrs = crate::html_syntax::tag_attributes(tag);
+        let mut kept = String::new();
+        let mut dropped = false;
+        for (name, value) in attrs {
+            let value = value.unwrap_or("");
+            if name.eq_ignore_ascii_case("class") {
+                let tokens: Vec<&str> = value
+                    .split_ascii_whitespace()
+                    .filter(|t| kept_class_token(t))
+                    .collect();
+                dropped = true;
+                if !tokens.is_empty() {
+                    kept.push_str(" class=\"");
+                    kept.push_str(&tokens.join(" ").replace('"', "&quot;"));
+                    kept.push('"');
+                }
+            } else if MARKKIT_ATTRIBUTES
+                .iter()
+                .any(|a| name.eq_ignore_ascii_case(a))
+            {
+                kept.push(' ');
+                kept.push_str(name);
+                kept.push_str("=\"");
+                kept.push_str(&value.replace('"', "&quot;"));
+                kept.push('"');
+            } else {
+                dropped = true;
+            }
+        }
+        if !dropped {
+            continue;
+        }
+        let buf = out.get_or_insert_with(|| String::with_capacity(html.len()));
+        buf.push_str(&html[copied..lt + 1]);
+        buf.push_str(&tag[..name_len]);
+        buf.push_str(&kept);
+        if tag.trim_end().ends_with('/') {
+            buf.push_str(" /");
+        }
+        buf.push('>');
+        copied = gt + 1;
+    }
+    match out {
+        None => Cow::Borrowed(html),
+        Some(mut buf) => {
+            buf.push_str(&html[copied..]);
+            Cow::Owned(buf)
+        }
+    }
+}
 
 /// Renders HTML to Markdown with markkit's html5ever-based extractor.
 #[derive(Debug, Clone, Default)]
@@ -48,11 +167,42 @@ impl HtmlToMarkdownConverter for MarkkitHtmlToMarkdownConverter {
             Err(_) => BuiltinHtmlToMarkdownConverter.convert(html, base_url),
         }
     }
+
+    fn convert_canonical(&self, html: &str, base_url: &Url) -> String {
+        self.convert(&slim_attributes(html), base_url)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slim_attributes_keeps_only_what_markkit_reads() {
+        let html = r#"<div class="mt-4 flex" data-x="1"><pre><code class="hljs language-rust">fn</code></pre><a href="/a?b=1&amp;c=2" class="link" title='say "hi"'>A</a><img src="x.png" alt="X" loading="lazy" /><input type="checkbox" checked disabled></div>"#;
+        let slim = slim_attributes(html);
+        assert_eq!(
+            slim,
+            r#"<div><pre><code class="language-rust">fn</code></pre><a href="/a?b=1&amp;c=2" title="say &quot;hi&quot;">A</a><img src="x.png" alt="X" /><input type="checkbox" checked=""></div>"#
+        );
+    }
+
+    #[test]
+    fn slim_attributes_borrows_when_nothing_to_drop() {
+        let html = r#"<p id="a">x <a href="/b">y</a></p>"#;
+        assert!(matches!(slim_attributes(html), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn canonical_render_matches_plain_render() {
+        let base: Url = "https://example.com/".parse().unwrap();
+        let html = r#"<div class="prose max-w-none"><h2 class="text-xl" id="t">T</h2><p style="display:none">hidden</p><p data-foo="1">Body <code class="font-mono">x</code></p><pre><code class="language-py">print(1)</code></pre></div>"#;
+        let converter = MarkkitHtmlToMarkdownConverter::new();
+        assert_eq!(
+            converter.convert_canonical(html, &base),
+            converter.convert(html, &base)
+        );
+    }
 
     fn convert(html: &str) -> String {
         MarkkitHtmlToMarkdownConverter::new()

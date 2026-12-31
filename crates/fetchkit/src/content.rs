@@ -364,10 +364,12 @@ impl HtmlProcessor {
     ) -> ProcessedContent {
         let (format, content) = match input.output_format {
             ContentOutputFormat::Markdown => {
-                let markdown = self.markdown_converter.convert(&focused_html, &input.url);
                 let markdown = if input.content_focus == ContentFocus::Full {
-                    markdown
+                    self.markdown_converter.convert(&focused_html, &input.url)
                 } else {
+                    let markdown = self
+                        .markdown_converter
+                        .convert_canonical(&focused_html, &input.url);
                     crate::edges::trim_edges(&markdown)
                 };
                 ("markdown", markdown)
