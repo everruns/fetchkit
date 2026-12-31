@@ -11,10 +11,12 @@ use thiserror::Error;
 use url::Url;
 
 use crate::convert::{
-    extract_headings, extract_metadata, extract_readable_content, filter_excessive_newlines,
-    html_to_text, strip_boilerplate, HtmlToMarkdownConverter,
+    extract_headings_canonical, extract_json_ld, extract_metadata_canonical,
+    filter_excessive_newlines, html_to_text, main_content_canonical, readable_content_canonical,
+    strip_boilerplate_canonical, HtmlToMarkdownConverter,
 };
 use crate::documents::{DocumentConversion, DocumentProcessor};
+use crate::html_syntax::canonicalize;
 use crate::{PageMetadata, PageQuality};
 
 /// Bounded response bytes and metadata passed to a [`ContentProcessor`].
@@ -304,26 +306,41 @@ impl ContentProcessor for HtmlProcessor {
         &self,
         input: ContentProcessorInput,
     ) -> Result<ProcessedContent, ContentProcessorError> {
-        let html = crate::charset::decode(&input.body, input.content_type.as_deref());
-        let mut metadata = extract_metadata(&html);
-        metadata.headings = extract_headings(&html);
+        let raw = crate::charset::decode(&input.body, input.content_type.as_deref());
+        // Decision: tokenize once. Every stage below reads the canonical page
+        // (each public converter entry point would canonicalize again), and focus
+        // modes share one boilerplate-stripped copy.
+        let json_ld = extract_json_ld(&raw);
+        let page = canonicalize(&raw).into_owned();
+        let mut metadata = extract_metadata_canonical(&page, json_ld);
+        metadata.headings = extract_headings_canonical(&page);
 
         let html = if input.selection.is_empty() {
-            html
+            page
         } else {
-            input.selection.apply(&html)
+            canonicalize(&input.selection.apply(&raw)).into_owned()
         };
         let (focused_html, extraction_method) = match input.content_focus {
             ContentFocus::Full => (html, "full"),
-            ContentFocus::Main => (strip_boilerplate(&html), "main"),
-            ContentFocus::Readable => match extract_readable_content(&html) {
-                Some(readable) => (readable, "readable"),
-                None => (strip_boilerplate(&html), "readable_fallback_main"),
-            },
-            ContentFocus::Agent => match extract_readable_content(&html) {
-                Some(readable) => (readable, "agent_readable"),
-                None => (strip_boilerplate(&html), "agent_main"),
-            },
+            ContentFocus::Main => {
+                let stripped = strip_boilerplate_canonical(&html);
+                (main_content_canonical(&html, stripped), "main")
+            }
+            ContentFocus::Readable | ContentFocus::Agent => {
+                let agent = input.content_focus == ContentFocus::Agent;
+                let stripped = strip_boilerplate_canonical(&html);
+                match readable_content_canonical(&html, &stripped) {
+                    Some(readable) => (readable, if agent { "agent_readable" } else { "readable" }),
+                    None => (
+                        main_content_canonical(&html, stripped),
+                        if agent {
+                            "agent_main"
+                        } else {
+                            "readable_fallback_main"
+                        },
+                    ),
+                }
+            }
         };
 
         let (format, content) = match input.output_format {
