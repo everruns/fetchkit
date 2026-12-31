@@ -1717,8 +1717,9 @@ checksum = "c41e0c4fef86961ac6d6f8a82609f55f31b05e4fce149ac5710e439df7619ba4"
 
 [[package]]
 name = "markkit"
-version = "0.4.0"
-source = "git+https://github.com/everruns/markkit?rev=7c56b66417adf43cacc042b6a58440572b2c0626#7c56b66417adf43cacc042b6a58440572b2c0626"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "899b61bfebb03467658d8167a2f13c5ec8eb68e8c157edbbc84d359189729b1f"
 dependencies = [
  "encoding_rs",
  "html5ever 0.40.1",
