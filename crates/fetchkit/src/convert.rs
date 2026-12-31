@@ -27,6 +27,29 @@ pub trait HtmlToMarkdownConverter: Send + Sync {
     fn convert_canonical(&self, html: &str, base_url: &Url) -> String {
         self.convert(html, base_url)
     }
+
+    /// Read metadata, pick the content for `focus` and render it from the raw page
+    /// in one step. `None` (the default) means fetchkit does those itself and calls
+    /// [`Self::convert_canonical`] for the picked HTML.
+    fn render_page(
+        &self,
+        _html: &str,
+        _base_url: &Url,
+        _focus: crate::content::ContentFocus,
+    ) -> Option<RenderedPage> {
+        None
+    }
+}
+
+/// Metadata and Markdown a converter produced from a whole page.
+#[derive(Debug, Clone)]
+pub struct RenderedPage {
+    /// Page metadata (`headings` included; `extraction_method` is set by fetchkit).
+    pub metadata: PageMetadata,
+    /// Markdown of the focused content, before edge trimming.
+    pub markdown: String,
+    /// How the content was chosen (`full`, `main`, `agent_readable`, ...).
+    pub method: &'static str,
 }
 
 /// Fetchkit's built-in native HTML-to-Markdown converter.
@@ -1455,144 +1478,183 @@ pub(crate) fn extract_metadata_and_headings_canonical(
 fn metadata_walk(
     html: &str,
     json_ld: Vec<serde_json::Value>,
-    mut headings: Option<&mut HeadingCollector>,
+    headings: Option<&mut HeadingCollector>,
 ) -> PageMetadata {
-    let mut meta = PageMetadata::default();
-    let mut in_title = false;
-    let mut title_buf = String::new();
+    let mut collector = MetadataCollector::new(headings);
     let mut skip = SkipTracker::default();
-    // Track current <a> href for link extraction
-    let mut current_link_href: Option<String> = None;
-    let mut current_link_text = String::new();
-
     for piece in pieces(html) {
-        let (tag, tag_name, is_closing) = match piece {
+        match piece {
             Piece::Text(text) => {
                 if !skip.active() {
-                    if let Some(h) = headings.as_deref_mut() {
-                        h.text(text);
-                    }
-                    if in_title {
-                        push_decoded_text(&mut title_buf, text);
-                    }
-                    if current_link_href.is_some() {
-                        push_decoded_text(&mut current_link_text, text);
-                    }
+                    collector.text(text, false);
                 }
-                continue;
             }
-            Piece::Tag { tag, name, closing } => (tag, name, closing),
-        };
-        let tag_name = &*tag_name;
-        {
-            // Skip dangerous elements
-            if skip.tag(tag, tag_name, is_closing) {
-                continue;
-            }
-            if let Some(h) = headings.as_deref_mut() {
-                h.tag(tag_name, is_closing);
-            }
-
-            match tag_name {
-                "html" if !is_closing => {
-                    if let Some(lang) = extract_attribute(tag, "lang") {
-                        if meta.language.is_none() && !lang.is_empty() {
-                            meta.language = Some(lang);
-                        }
-                    }
+            Piece::Tag { tag, name, closing } => {
+                // Skip dangerous elements
+                if !skip.tag(tag, &name, closing) {
+                    collector.tag(tag, &name, closing);
                 }
-                "title" => {
-                    if !is_closing {
-                        in_title = true;
-                        title_buf.clear();
-                    } else {
-                        in_title = false;
-                        let title = title_buf.trim().to_string();
-                        if meta.title.is_none() && !title.is_empty() {
-                            meta.title = Some(title);
-                        }
-                    }
-                }
-                "meta" if !is_closing => {
-                    extract_meta_tag(tag, &mut meta);
-                }
-                "link" if !is_closing => {
-                    if let Some(rel) = extract_attribute(tag, "rel") {
-                        if rel
-                            .split_ascii_whitespace()
-                            .any(|value| value == "canonical")
-                        {
-                            if let Some(href) = extract_attribute(tag, "href") {
-                                if meta.canonical_url.is_none() && !href.is_empty() {
-                                    meta.canonical_url = Some(href);
-                                }
-                            }
-                        }
-                        let rel_lower = rel.to_ascii_lowercase();
-                        if meta.favicon.is_none()
-                            && rel_lower
-                                .split_ascii_whitespace()
-                                .any(|value| value == "icon" || value == "apple-touch-icon")
-                        {
-                            if let Some(href) = extract_attribute(tag, "href") {
-                                if !href.is_empty() {
-                                    meta.favicon = Some(href);
-                                }
-                            }
-                        }
-                        if is_agent_link_relation(&rel) {
-                            if let Some(href) = extract_attribute(tag, "href") {
-                                if !href.is_empty() && meta.agent_resources.len() < 20 {
-                                    let media_type = extract_attribute(tag, "type");
-                                    meta.agent_resources.push(AgentResource {
-                                        kind: classify_agent_resource(
-                                            &href,
-                                            &rel,
-                                            media_type.as_deref(),
-                                        ),
-                                        url: href,
-                                        source: "html-link".to_string(),
-                                        relation: Some(rel),
-                                        media_type,
-                                        title: extract_attribute(tag, "title"),
-                                        verified: false,
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-                "time" if !is_closing => {
-                    if let Some(datetime) = extract_attribute(tag, "datetime") {
-                        if meta.published_date.is_none() && !datetime.is_empty() {
-                            meta.published_date = Some(datetime);
-                        }
-                    }
-                }
-                "a" => {
-                    if !is_closing {
-                        if let Some(href) = extract_attribute(tag, "href") {
-                            if !href.is_empty() {
-                                current_link_href = Some(href);
-                                current_link_text.clear();
-                            }
-                        }
-                    } else if let Some(href) = current_link_href.take() {
-                        let text = current_link_text.trim().to_string();
-                        // Cap links at 500 to prevent DoS on link-heavy pages
-                        if meta.links.len() < 500 {
-                            meta.links.push(PageLink { text, href });
-                        }
-                        current_link_text.clear();
-                    }
-                }
-                _ => {}
             }
         }
     }
+    collector.finish(json_ld)
+}
 
-    apply_json_ld(&mut meta, json_ld);
-    meta
+/// Page facts gathered tag by tag: shared by the canonical-HTML walk and the walk
+/// over markkit's parsed page (`html_page.rs`).
+pub(crate) struct MetadataCollector<'h> {
+    meta: PageMetadata,
+    in_title: bool,
+    title_buf: String,
+    headings: Option<&'h mut HeadingCollector>,
+    // Track current <a> href for link extraction
+    current_link_href: Option<String>,
+    current_link_text: String,
+}
+
+impl<'h> MetadataCollector<'h> {
+    pub(crate) fn new(headings: Option<&'h mut HeadingCollector>) -> Self {
+        Self {
+            meta: PageMetadata::default(),
+            in_title: false,
+            title_buf: String::new(),
+            headings,
+            current_link_href: None,
+            current_link_text: String::new(),
+        }
+    }
+
+    /// A text run outside skipped elements; `decoded` when entities are already decoded.
+    pub(crate) fn text(&mut self, text: &str, decoded: bool) {
+        let push = |out: &mut String| {
+            if decoded {
+                out.push_str(text)
+            } else {
+                push_decoded_text(out, text)
+            }
+        };
+        if let Some(h) = self.headings.as_deref_mut() {
+            if h.level.is_some() {
+                push(&mut h.buf);
+            }
+        }
+        if self.in_title {
+            push(&mut self.title_buf);
+        }
+        if self.current_link_href.is_some() {
+            push(&mut self.current_link_text);
+        }
+    }
+
+    /// A tag outside skipped elements: `tag` is its source between `<` and `>`
+    /// (entity-encoded attribute values), `tag_name` lowercased.
+    pub(crate) fn tag(&mut self, tag: &str, tag_name: &str, is_closing: bool) {
+        let meta = &mut self.meta;
+        if let Some(h) = self.headings.as_deref_mut() {
+            h.tag(tag_name, is_closing);
+        }
+
+        match tag_name {
+            "html" if !is_closing => {
+                if let Some(lang) = extract_attribute(tag, "lang") {
+                    if meta.language.is_none() && !lang.is_empty() {
+                        meta.language = Some(lang);
+                    }
+                }
+            }
+            "title" => {
+                if !is_closing {
+                    self.in_title = true;
+                    self.title_buf.clear();
+                } else {
+                    self.in_title = false;
+                    let title = self.title_buf.trim().to_string();
+                    if meta.title.is_none() && !title.is_empty() {
+                        meta.title = Some(title);
+                    }
+                }
+            }
+            "meta" if !is_closing => {
+                extract_meta_tag(tag, meta);
+            }
+            "link" if !is_closing => {
+                if let Some(rel) = extract_attribute(tag, "rel") {
+                    if rel
+                        .split_ascii_whitespace()
+                        .any(|value| value == "canonical")
+                    {
+                        if let Some(href) = extract_attribute(tag, "href") {
+                            if meta.canonical_url.is_none() && !href.is_empty() {
+                                meta.canonical_url = Some(href);
+                            }
+                        }
+                    }
+                    let rel_lower = rel.to_ascii_lowercase();
+                    if meta.favicon.is_none()
+                        && rel_lower
+                            .split_ascii_whitespace()
+                            .any(|value| value == "icon" || value == "apple-touch-icon")
+                    {
+                        if let Some(href) = extract_attribute(tag, "href") {
+                            if !href.is_empty() {
+                                meta.favicon = Some(href);
+                            }
+                        }
+                    }
+                    if is_agent_link_relation(&rel) {
+                        if let Some(href) = extract_attribute(tag, "href") {
+                            if !href.is_empty() && meta.agent_resources.len() < 20 {
+                                let media_type = extract_attribute(tag, "type");
+                                meta.agent_resources.push(AgentResource {
+                                    kind: classify_agent_resource(
+                                        &href,
+                                        &rel,
+                                        media_type.as_deref(),
+                                    ),
+                                    url: href,
+                                    source: "html-link".to_string(),
+                                    relation: Some(rel),
+                                    media_type,
+                                    title: extract_attribute(tag, "title"),
+                                    verified: false,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            "time" if !is_closing => {
+                if let Some(datetime) = extract_attribute(tag, "datetime") {
+                    if meta.published_date.is_none() && !datetime.is_empty() {
+                        meta.published_date = Some(datetime);
+                    }
+                }
+            }
+            "a" => {
+                if !is_closing {
+                    if let Some(href) = extract_attribute(tag, "href") {
+                        if !href.is_empty() {
+                            self.current_link_href = Some(href);
+                            self.current_link_text.clear();
+                        }
+                    }
+                } else if let Some(href) = self.current_link_href.take() {
+                    let text = self.current_link_text.trim().to_string();
+                    // Cap links at 500 to prevent DoS on link-heavy pages
+                    if meta.links.len() < 500 {
+                        meta.links.push(PageLink { text, href });
+                    }
+                    self.current_link_text.clear();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn finish(mut self, json_ld: Vec<serde_json::Value>) -> PageMetadata {
+        apply_json_ld(&mut self.meta, json_ld);
+        self.meta
+    }
 }
 
 /// Second pass specifically for heading extraction (cheap — headings are sparse).
@@ -1652,8 +1714,8 @@ impl SkipTracker {
 
 /// `#`-prefixed h1-h6 texts (at most 200).
 #[derive(Default)]
-struct HeadingCollector {
-    headings: Vec<String>,
+pub(crate) struct HeadingCollector {
+    pub(crate) headings: Vec<String>,
     level: Option<u8>,
     buf: String,
 }
@@ -2236,7 +2298,16 @@ struct TagPair {
     close: usize,
 }
 
-fn looks_like_content_container(open_tag: &str) -> bool {
+pub(crate) fn looks_like_content_container(open_tag: &str) -> bool {
+    if !open_tag.is_ascii() {
+        // Unicode lowering can map non-ASCII letters to ASCII (Kelvin sign → k).
+        return lower_tag_looks_like_content(&open_tag.to_lowercase());
+    }
+    lower_tag_looks_like_content(&open_tag.to_ascii_lowercase())
+}
+
+/// [`looks_like_content_container`] on a tag already lowercased.
+pub(crate) fn lower_tag_looks_like_content(lower: &str) -> bool {
     const POSITIVE: [&str; 10] = [
         "article", "content", "entry", "main", "markdown", "post", "prose", "readme", "story",
         "text",
@@ -2254,13 +2325,6 @@ fn looks_like_content_container(open_tag: &str) -> bool {
         "share",
         "sidebar",
     ];
-    if !open_tag.is_ascii() {
-        // Unicode lowering can map non-ASCII letters to ASCII (Kelvin sign → k).
-        let lower = open_tag.to_lowercase();
-        return POSITIVE.iter().any(|needle| lower.contains(needle))
-            && !NEGATIVE.iter().any(|needle| lower.contains(needle));
-    }
-    let lower = open_tag.to_ascii_lowercase();
     POSITIVE.iter().any(|needle| lower.contains(needle))
         && !NEGATIVE.iter().any(|needle| lower.contains(needle))
 }
@@ -2302,7 +2366,7 @@ fn score_readable_candidate(open_tag: &str, stats: TextStats) -> Option<Readable
     Some(ReadableCandidateScore { score, word_count })
 }
 
-fn looks_like_boilerplate(lower_tag: &str) -> bool {
+pub(crate) fn looks_like_boilerplate(lower_tag: &str) -> bool {
     [
         "ad",
         "banner",

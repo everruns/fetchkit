@@ -1718,11 +1718,11 @@ checksum = "c41e0c4fef86961ac6d6f8a82609f55f31b05e4fce149ac5710e439df7619ba4"
 [[package]]
 name = "markkit"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bdd39139653a0e5a72e8226ef8c28a0fc3e8c566e743740d593e716e587e26ee"
+source = "git+https://github.com/everruns/markkit?rev=640046a1ee354692c811d37e204d1c2c59604e67#640046a1ee354692c811d37e204d1c2c59604e67"
 dependencies = [
  "encoding_rs",
  "html5ever 0.40.1",
+ "memchr",
  "miniz_oxide",
  "quick-xml 0.43.0",
  "serde",

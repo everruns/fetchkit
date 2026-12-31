@@ -79,9 +79,19 @@ allowing callers to replace the default content processor registry.
   content is skipped unless `include_hidden_content(true)` (TM-CONV-006); a markkit error
   falls back to the built-in converter. Without the feature, or by passing
   `BuiltinHtmlToMarkdownConverter` to `HtmlProcessor::new`, the built-in scanner
-  converter renders. Text output and metadata always use fetchkit's own code. Choice
-  measured with the `html_backends` example on 1,358 WCXB pages: markkit rendering word
-  F1 0.81 vs 0.73 built-in (main focus), ~1 ms more per page.
+  converter renders. Choice measured with the `html_backends` example on 1,358 WCXB
+  pages: markkit rendering word F1 0.81 vs 0.73 built-in (main focus).
+- Markdown without include/exclude selectors goes through
+  `HtmlToMarkdownConverter::render_page`: the markkit converter parses the raw page once
+  (`markkit::Markkit::parse_html_page`, `html_renderer = auto`), and fetchkit walks its
+  events for metadata, headings, links and the readable/main candidate counts, picks a
+  node with the same rules and thresholds as the scanner path, and has markkit render
+  that node with boilerplate elements skipped by a filter (`html_page.rs`). fetchkit
+  does not tokenize the page on this path. Text and Raw output, selectors, custom
+  converters and a markkit error use the scanner path (`canonicalize` + `convert.rs`).
+  Known differences from the scanner path: `&nbsp;` stays U+00A0, CRLF in attribute
+  values is normalized, links inside `<template>` are not reported, misnested `<a>` is
+  repaired by the HTML5 rules. Gate: WCXB no regression (not byte identity).
 - `DefaultFetcher::with_content_processors()` appends the built-in HTML processor
   when the supplied registry has no processor named `html`, preserving HTML
   conversion for registries that only customize binary formats. Register an

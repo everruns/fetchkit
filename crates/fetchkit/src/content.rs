@@ -307,6 +307,18 @@ impl ContentProcessor for HtmlProcessor {
         input: ContentProcessorInput,
     ) -> Result<ProcessedContent, ContentProcessorError> {
         let raw = crate::charset::decode(&input.body, input.content_type.as_deref());
+        // Converters that read, pick and render the raw page in one step (markkit's
+        // parsed page) take Markdown requests without selectors; anything else, or a
+        // converter error, uses fetchkit's own scanners below.
+        if input.output_format == ContentOutputFormat::Markdown && input.selection.is_empty() {
+            if let Some(page) =
+                self.markdown_converter
+                    .render_page(&raw, &input.url, input.content_focus)
+            {
+                return Ok(self.finish_markdown(&input, page));
+            }
+        }
+
         // Decision: tokenize once. Every stage below reads the canonical page
         // (each public converter entry point would canonicalize again), and focus
         // modes share one boilerplate-stripped copy.
@@ -353,6 +365,31 @@ impl ContentProcessor for HtmlProcessor {
 }
 
 impl HtmlProcessor {
+    /// Attach metadata to Markdown a converter already rendered for the focus.
+    fn finish_markdown(
+        &self,
+        input: &ContentProcessorInput,
+        page: crate::RenderedPage,
+    ) -> ProcessedContent {
+        let crate::RenderedPage {
+            mut metadata,
+            markdown,
+            method,
+        } = page;
+        let markdown = if input.content_focus == ContentFocus::Full {
+            markdown
+        } else {
+            crate::edges::trim_edges(&markdown)
+        };
+        metadata.extraction_method = Some(method.to_string());
+        ProcessedContent {
+            format: Some("markdown".to_string()),
+            content: Some(filter_excessive_newlines(&markdown)),
+            metadata: (!metadata.is_empty()).then_some(metadata),
+            ..Default::default()
+        }
+    }
+
     /// Serialize focused HTML in the requested format and attach metadata.
     fn finish(
         &self,

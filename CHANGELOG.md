@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Markdown output (without include/exclude selectors) is read from markkit's parsed page: markkit parses the raw HTML once and fetchkit picks the content and metadata from its events, instead of running its own tokenizer, boilerplate strip and readable scan and then having markkit parse the picked HTML again. Docs pages: ~3.3 → ~2.5 ms per page, 758 → 855 pages/s end to end at 64 in flight. WCXB quality unchanged (agent F1 0.775). Small output differences: `&nbsp;` stays a no-break space in titles, headings and link text, links inside `<template>` are no longer listed, and misnested links are repaired as browsers do. New `HtmlToMarkdownConverter::render_page` hook and `RenderedPage` type. Requires markkit with `parse_html_page`.
+
 - The paywall check searches the body with prebuilt SIMD `memmem` finders (~40% faster than 13 `str::contains` scans), and body reads arm one timeout timer instead of one per chunk.
 
 - HTML processing reads the page once for metadata and headings (was twice), finds JSON-LD scripts with a SIMD substring search, and the readable scan counts words per text run without copying candidates. Agent-mode processing on docs pages: ~3.9 → ~3.3 ms per page; output unchanged.

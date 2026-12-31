@@ -445,6 +445,12 @@ which could contain hostnames or URL details.
 ### Mitigation Details
 
 **TM-CONV-001 — Script stripping (MITIGATED):**
+Markdown from the default markkit converter (no selectors) never goes through
+fetchkit's scanners: markkit's HTML5 parser (html5ever or its streaming builder, same
+tree) tokenizes the raw page, drops script/style and other non-content elements and
+enforces input, node, nesting, output and time limits (markkit threat model T2c, S21).
+The rules below cover the scanner path (text and raw output, selectors, the built-in
+converter, and fallback after a markkit error).
 The HTML converter skips content inside `head`, `title`, `script`, `style`,
 `noscript`, `template`, `iframe`, and `svg` tags, preventing script injection
 into the converted output. Before any tag scanning, every public converter
