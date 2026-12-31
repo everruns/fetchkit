@@ -12,6 +12,7 @@
 
 use crate::html_syntax::canonicalize;
 use crate::types::{AgentResource, PageLink, PageMetadata};
+use std::borrow::Cow;
 use url::Url;
 
 /// Converts HTML into Markdown independently of retrieval and content extraction.
@@ -1421,9 +1422,15 @@ pub fn filter_excessive_newlines(s: &str) -> String {
 pub fn extract_metadata(html: &str) -> PageMetadata {
     // JSON-LD lives in script bodies, so read it before they are stripped.
     let json_ld = extract_json_ld(html);
-    let html = &*canonicalize(html);
+    extract_metadata_canonical(&canonicalize(html), json_ld)
+}
+
+/// [`extract_metadata`] on already-canonical HTML, with JSON-LD read from the raw page.
+pub(crate) fn extract_metadata_canonical(
+    html: &str,
+    json_ld: Vec<serde_json::Value>,
+) -> PageMetadata {
     let mut meta = PageMetadata::default();
-    let mut chars = html.chars().peekable();
     let mut in_title = false;
     let mut title_buf = String::new();
     let mut in_skip_element = 0;
@@ -1432,25 +1439,23 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
     let mut current_link_href: Option<String> = None;
     let mut current_link_text = String::new();
 
-    while let Some(c) = chars.next() {
-        if c == '<' {
-            let mut tag = String::new();
-            while let Some(&next) = chars.peek() {
-                if next == '>' {
-                    chars.next();
-                    break;
+    for piece in pieces(html) {
+        let (tag, tag_name, is_closing) = match piece {
+            Piece::Text(text) => {
+                if in_skip_element == 0 {
+                    if in_title {
+                        push_decoded_text(&mut title_buf, text);
+                    }
+                    if current_link_href.is_some() {
+                        push_decoded_text(&mut current_link_text, text);
+                    }
                 }
-                tag.push(chars.next().unwrap());
+                continue;
             }
-
-            let tag_lower = tag.to_lowercase();
-            let is_closing = tag_lower.starts_with('/');
-            let tag_name = if is_closing {
-                tag_lower[1..].split_whitespace().next().unwrap_or("")
-            } else {
-                tag_lower.split_whitespace().next().unwrap_or("")
-            };
-
+            Piece::Tag { tag, name, closing } => (tag, name, closing),
+        };
+        let tag_name = &*tag_name;
+        {
             // Skip dangerous elements
             let skip_tags = ["script", "style", "noscript", "iframe", "svg"];
             if skip_tags.contains(&tag_name) {
@@ -1472,7 +1477,7 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
 
             match tag_name {
                 "html" if !is_closing => {
-                    if let Some(lang) = extract_attribute(&tag, "lang") {
+                    if let Some(lang) = extract_attribute(tag, "lang") {
                         if meta.language.is_none() && !lang.is_empty() {
                             meta.language = Some(lang);
                         }
@@ -1491,15 +1496,15 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
                     }
                 }
                 "meta" if !is_closing => {
-                    extract_meta_tag(&tag, &mut meta);
+                    extract_meta_tag(tag, &mut meta);
                 }
                 "link" if !is_closing => {
-                    if let Some(rel) = extract_attribute(&tag, "rel") {
+                    if let Some(rel) = extract_attribute(tag, "rel") {
                         if rel
                             .split_ascii_whitespace()
                             .any(|value| value == "canonical")
                         {
-                            if let Some(href) = extract_attribute(&tag, "href") {
+                            if let Some(href) = extract_attribute(tag, "href") {
                                 if meta.canonical_url.is_none() && !href.is_empty() {
                                     meta.canonical_url = Some(href);
                                 }
@@ -1511,16 +1516,16 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
                                 .split_ascii_whitespace()
                                 .any(|value| value == "icon" || value == "apple-touch-icon")
                         {
-                            if let Some(href) = extract_attribute(&tag, "href") {
+                            if let Some(href) = extract_attribute(tag, "href") {
                                 if !href.is_empty() {
                                     meta.favicon = Some(href);
                                 }
                             }
                         }
                         if is_agent_link_relation(&rel) {
-                            if let Some(href) = extract_attribute(&tag, "href") {
+                            if let Some(href) = extract_attribute(tag, "href") {
                                 if !href.is_empty() && meta.agent_resources.len() < 20 {
-                                    let media_type = extract_attribute(&tag, "type");
+                                    let media_type = extract_attribute(tag, "type");
                                     meta.agent_resources.push(AgentResource {
                                         kind: classify_agent_resource(
                                             &href,
@@ -1531,7 +1536,7 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
                                         source: "html-link".to_string(),
                                         relation: Some(rel),
                                         media_type,
-                                        title: extract_attribute(&tag, "title"),
+                                        title: extract_attribute(tag, "title"),
                                         verified: false,
                                     });
                                 }
@@ -1540,7 +1545,7 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
                     }
                 }
                 "time" if !is_closing => {
-                    if let Some(datetime) = extract_attribute(&tag, "datetime") {
+                    if let Some(datetime) = extract_attribute(tag, "datetime") {
                         if meta.published_date.is_none() && !datetime.is_empty() {
                             meta.published_date = Some(datetime);
                         }
@@ -1548,7 +1553,7 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
                 }
                 "a" => {
                     if !is_closing {
-                        if let Some(href) = extract_attribute(&tag, "href") {
+                        if let Some(href) = extract_attribute(tag, "href") {
                             if !href.is_empty() {
                                 current_link_href = Some(href);
                                 current_link_text.clear();
@@ -1565,14 +1570,6 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
                 }
                 _ => {}
             }
-        } else if in_skip_element == 0 {
-            let decoded = decode_entity(c, &mut chars);
-            if in_title {
-                decoded.push_to(&mut title_buf);
-            }
-            if current_link_href.is_some() {
-                decoded.push_to(&mut current_link_text);
-            }
         }
     }
 
@@ -1583,33 +1580,29 @@ pub fn extract_metadata(html: &str) -> PageMetadata {
 /// Second pass specifically for heading extraction (cheap — headings are sparse).
 /// Called after the main metadata extraction to keep the main function clean.
 pub fn extract_headings(html: &str) -> Vec<String> {
-    let html = &*canonicalize(html);
+    extract_headings_canonical(&canonicalize(html))
+}
+
+/// [`extract_headings`] on already-canonical HTML.
+pub(crate) fn extract_headings_canonical(html: &str) -> Vec<String> {
     let mut headings = Vec::new();
-    let mut chars = html.chars().peekable();
     let mut in_heading: Option<u8> = None; // heading level 1-6
     let mut heading_buf = String::new();
     let mut in_skip_element = 0;
     let mut skip_elements: Vec<String> = Vec::new();
 
-    while let Some(c) = chars.next() {
-        if c == '<' {
-            let mut tag = String::new();
-            while let Some(&next) = chars.peek() {
-                if next == '>' {
-                    chars.next();
-                    break;
+    for piece in pieces(html) {
+        let (tag, tag_name, is_closing) = match piece {
+            Piece::Text(text) => {
+                if in_skip_element == 0 && in_heading.is_some() {
+                    push_decoded_text(&mut heading_buf, text);
                 }
-                tag.push(chars.next().unwrap());
+                continue;
             }
-
-            let tag_lower = tag.to_lowercase();
-            let is_closing = tag_lower.starts_with('/');
-            let tag_name = if is_closing {
-                tag_lower[1..].split_whitespace().next().unwrap_or("")
-            } else {
-                tag_lower.split_whitespace().next().unwrap_or("")
-            };
-
+            Piece::Tag { tag, name, closing } => (tag, name, closing),
+        };
+        let tag_name = &*tag_name;
+        {
             let skip_tags = ["script", "style", "noscript", "iframe", "svg"];
             if skip_tags.contains(&tag_name) {
                 if is_closing {
@@ -1644,11 +1637,6 @@ pub fn extract_headings(html: &str) -> Vec<String> {
                     heading_buf.clear();
                 }
             }
-        } else if in_skip_element == 0 {
-            let decoded = decode_entity(c, &mut chars);
-            if in_heading.is_some() {
-                decoded.push_to(&mut heading_buf);
-            }
         }
     }
 
@@ -1664,6 +1652,65 @@ fn heading_level(tag_name: &str) -> Option<u8> {
         "h5" => Some(5),
         "h6" => Some(6),
         _ => None,
+    }
+}
+
+/// A run of text or one tag of canonical HTML.
+enum Piece<'a> {
+    Text(&'a str),
+    /// `tag` is the text between `<` and `>`; `name` is lowercased.
+    Tag {
+        tag: &'a str,
+        name: Cow<'a, str>,
+        closing: bool,
+    },
+}
+
+// Decision: metadata and heading passes walk slices instead of pushing every
+// character into per-tag Strings and lowercasing whole tags; text is decoded
+// only where it is kept (title, link and heading text).
+/// Text runs and tags of canonical HTML in order. A tag cut off by the end of
+/// input runs to the end, as in the char scanners this replaces.
+fn pieces(html: &str) -> impl Iterator<Item = Piece<'_>> {
+    let bytes = html.as_bytes();
+    let mut i = 0;
+    std::iter::from_fn(move || {
+        if i >= bytes.len() {
+            return None;
+        }
+        if bytes[i] != b'<' {
+            let end = find_byte(bytes, i, b'<').unwrap_or(bytes.len());
+            let text = &html[i..end];
+            i = end;
+            return Some(Piece::Text(text));
+        }
+        let (tag_end, next) = match find_byte(bytes, i + 1, b'>') {
+            Some(gt) => (gt, gt + 1),
+            None => (bytes.len(), bytes.len()),
+        };
+        let tag = &html[i + 1..tag_end];
+        i = next;
+        let closing = tag.starts_with('/');
+        let body = if closing { &tag[1..] } else { tag };
+        let name = body.split_whitespace().next().unwrap_or("");
+        let name = if name.bytes().any(|b| b.is_ascii_uppercase()) {
+            Cow::Owned(name.to_lowercase())
+        } else {
+            Cow::Borrowed(name)
+        };
+        Some(Piece::Tag { tag, name, closing })
+    })
+}
+
+/// Append `text` with character references decoded.
+fn push_decoded_text(out: &mut String, text: &str) {
+    if !text.contains('&') {
+        out.push_str(text);
+        return;
+    }
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        decode_entity(c, &mut chars).push_to(out);
     }
 }
 
@@ -1995,10 +2042,19 @@ fn apply_json_ld(meta: &mut PageMetadata, blocks: Vec<serde_json::Value>) {
 /// ```
 pub fn strip_boilerplate(html: &str) -> String {
     let html = &*canonicalize(html);
+    let stripped = strip_boilerplate_elements(html);
+    main_content_canonical(html, stripped)
+}
+
+/// Canonical HTML with boilerplate elements removed (input to focus decisions).
+pub(crate) fn strip_boilerplate_canonical(html: &str) -> String {
+    strip_boilerplate_elements(html)
+}
+
+/// [`strip_boilerplate`] on canonical HTML whose boilerplate-stripped form is `stripped`.
+pub(crate) fn main_content_canonical(html: &str, stripped: String) -> String {
     // Strategy: if <main> or <article> exists, extract just that content.
     // Otherwise, strip known boilerplate elements.
-
-    let stripped = strip_boilerplate_elements(html);
     // Check if there's a <main> or <article> to focus on, and that it holds the
     // page's text rather than one of many posts or cards.
     if let Some(focused) = extract_main_content(html) {
@@ -2019,13 +2075,19 @@ pub fn strip_boilerplate(html: &str) -> String {
 /// confidence is too low so callers can fall back to the existing main/full modes.
 pub fn extract_readable_content(html: &str) -> Option<String> {
     let html = &*canonicalize(html);
+    readable_content_canonical(html, &strip_boilerplate_elements(html))
+}
+
+/// [`extract_readable_content`] on canonical HTML whose boilerplate-stripped
+/// form is `stripped`.
+pub(crate) fn readable_content_canonical(html: &str, stripped: &str) -> Option<String> {
     let best = collect_best_readable_candidate(html)
         .filter(|candidate| candidate.word_count >= 20)
         .filter(|candidate| candidate.score >= 100)?;
     let picked = strip_boilerplate_elements(&best.html);
     // A block holding a small share of the page's non-boilerplate text is a
     // wrong pick (one card, one post, a teaser): let callers fall back.
-    if !holds_enough_text(&picked, &strip_boilerplate_elements(html)) {
+    if !holds_enough_text(&picked, stripped) {
         return None;
     }
     Some(picked)

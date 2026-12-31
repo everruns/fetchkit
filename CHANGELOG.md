@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- HTML pages are tokenized once per fetch instead of once per stage (metadata, headings, focus), focus modes share one boilerplate-stripped copy, and the metadata/heading passes read slices instead of building a string per tag. HTML processing in `agent` focus drops from 12.6 to 6.1 ms on a 335 KB docs page with identical output.
+
 - `agent`/`readable` focus picks its main block about 10x faster (28 to 2.7 ms on a 335 KB docs page, same output): candidates are scored from one pass of running word/link counts instead of converting each candidate's text, and boilerplate stripping copies slices instead of single characters.
 
 - `Tool` caches each site's agent-resource probes (`/llms.txt`, `/.well-known/...`) for 10 minutes (up to 256 sites) instead of sending ten extra HEAD requests with every Markdown fetch. `ToolBuilder::agent_probe_ttl` changes it; `Duration::ZERO` probes every time. `FetchOptions::agent_probe_cache` (new field) opts library callers in.
