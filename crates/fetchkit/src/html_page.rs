@@ -17,7 +17,6 @@
 
 use crate::content::ContentFocus;
 use crate::convert::{HeadingCollector, MetadataCollector, RenderedPage};
-use crate::types::PageMetadata;
 use markkit::html::{Action, ElementView, Event, HtmlPage, NodeKey, RenderOptions};
 
 /// Readable candidate names, in scoring order (earlier names win the budget first).
@@ -98,9 +97,12 @@ fn tag_text(el: &ElementView<'_>, s: &mut String) {
     }
 }
 
-fn walk(page: &HtmlPage) -> Walk {
-    let body = page.element(page.body());
-    let page_words = body.map_or(0, |b| b.text_len());
+/// One pass over the page's events: metadata always, candidate counts when `content`.
+fn walk(page: &HtmlPage, meta: &mut MetaWalk<'_>, content: bool) -> Walk {
+    let page_words = match page.element(page.body()) {
+        Some(body) if content => body.text_len(),
+        _ => 0,
+    };
     let mut now = Counts::default();
     let (mut link_depth, mut boiler_depth, mut order) = (0usize, 0usize, 0usize);
     let mut opens: Vec<Open> = Vec::new();
@@ -115,6 +117,10 @@ fn walk(page: &HtmlPage) -> Walk {
         first_role_main: None,
     };
     for ev in page.events() {
+        meta.event(&ev);
+        if !content {
+            continue;
+        }
         match ev {
             Event::Text(t) => now.bytes += t.text().len(),
             Event::Start(el) => {
@@ -308,39 +314,45 @@ fn tag_source(el: &ElementView<'_>) -> String {
     s
 }
 
-/// Title, meta tags, links, agent resources and headings from the page's events.
-fn metadata(page: &HtmlPage, json_ld: Vec<serde_json::Value>) -> PageMetadata {
-    let mut headings = HeadingCollector::default();
-    let mut collector = MetadataCollector::new(Some(&mut headings));
-    let mut skip = 0usize;
-    for ev in page.events() {
+/// Title, meta tags, links, agent resources and headings, fed event by event.
+struct MetaWalk<'h> {
+    collector: MetadataCollector<'h>,
+    skip: usize,
+}
+
+impl<'h> MetaWalk<'h> {
+    fn new(headings: &'h mut HeadingCollector) -> Self {
+        Self {
+            collector: MetadataCollector::new(Some(headings)),
+            skip: 0,
+        }
+    }
+
+    fn event(&mut self, ev: &Event<'_>) {
         match ev {
-            Event::Text(t) if skip == 0 => collector.text(t.text(), true),
+            Event::Text(t) if self.skip == 0 => self.collector.text(t.text(), true),
             Event::Text(_) => {}
             Event::Start(el) => {
-                if skip > 0 || metadata_skips(&el) {
-                    skip += 1;
-                    continue;
+                if self.skip > 0 || metadata_skips(el) {
+                    self.skip += 1;
+                    return;
                 }
                 let name = el.name();
                 if matches!(name, "html" | "meta" | "link" | "time" | "a") {
-                    collector.tag(&tag_source(&el), name, false);
+                    self.collector.tag(&tag_source(el), name, false);
                 } else {
-                    collector.tag(name, name, false);
+                    self.collector.tag(name, name, false);
                 }
             }
             Event::End(el) => {
-                if skip > 0 {
-                    skip -= 1;
-                    continue;
+                if self.skip > 0 {
+                    self.skip -= 1;
+                    return;
                 }
-                collector.tag(el.name(), el.name(), true);
+                self.collector.tag(el.name(), el.name(), true);
             }
         }
     }
-    let mut meta = collector.finish(json_ld);
-    meta.headings = headings.headings;
-    meta
 }
 
 /// Metadata and Markdown of `html` for `focus`, or `None` on a markkit error.
@@ -352,16 +364,16 @@ pub(crate) fn render_markdown(
     focus: ContentFocus,
 ) -> Option<RenderedPage> {
     let page = mk.parse_html_page(html, Some(base_url)).ok()?;
-    let metadata = metadata(&page, crate::convert::extract_json_ld(html));
+    let mut headings = HeadingCollector::default();
+    let mut meta = MetaWalk::new(&mut headings);
+    let mut w = walk(&page, &mut meta, focus != ContentFocus::Full);
+    let mut metadata = meta.collector.finish(crate::convert::extract_json_ld(html));
+    metadata.headings = headings.headings;
     let (pick, method) = match focus {
         ContentFocus::Full => (Pick::Body(false), "full"),
-        ContentFocus::Main => {
-            let w = walk(&page);
-            (main_content(&page, &w), "main")
-        }
+        ContentFocus::Main => (main_content(&page, &w), "main"),
         ContentFocus::Readable | ContentFocus::Agent => {
             let agent = focus == ContentFocus::Agent;
-            let mut w = walk(&page);
             match readable(&mut w) {
                 Some(key) => (
                     Pick::Node(key, true),
