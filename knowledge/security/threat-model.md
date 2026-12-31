@@ -439,6 +439,7 @@ which could contain hostnames or URL details.
 | TM-CONV-002 | Excessive memory from deeply nested HTML | Medium | Bounded body plus an 8-level nested conversion limit | MITIGATED |
 | TM-CONV-003 | Markdown injection (crafted HTML producing executable markdown) | Low | Fetchkit produces markdown text; execution depends on downstream consumer | **BY DESIGN** |
 | TM-CONV-004 | Entity decoding producing unexpected characters | Low | WHATWG named-reference table only; lookahead bounded to 34 chars; invalid/zero/surrogate numeric code points become U+FFFD; no recursive expansion | MITIGATED |
+| TM-CONV-006 | Hidden-text prompt injection (text a reader never sees: `display:none`, `hidden`, `aria-hidden`, `opacity:0`) steers the consuming agent | Medium | Default markkit renderer skips elements hidden on the element itself; opt-in `include_hidden_content(true)`; built-in converter, text output and stylesheet/class hiding not covered | **ACCEPTED** (residual) |
 | TM-CONV-005 | Hostile page JavaScript exploits the `render-rakers` JS engine | High | Feature off by default and needs an explicit per-request switch; subresource egress denied; rakers 0.1.7 pins rquickjs 0.8 (RUSTSEC-2026-0709, vendored quickjs-ng use-after-free) | **OPEN** |
 
 ### Mitigation Details
@@ -482,6 +483,17 @@ alternative engine, `boa`, pulls `boa_engine` 0.19 with its own advisory
 (`fast-float`, RUSTSEC-2024-0379), so it is not a fix. Until rakers moves to
 rquickjs >= 0.15, treat `render-rakers` as unsafe for untrusted pages unless the
 process is sandboxed. Default builds do not link rquickjs.
+
+**TM-CONV-006 — Hidden-text prompt injection (ACCEPTED residual):**
+Pages can carry instructions for the agent in elements a human never sees. The
+default Markdown renderer (`html-markkit`) skips elements marked hidden on the
+element itself: `hidden` (not `until-found`), `aria-hidden="true"`, inline
+`display:none`, `visibility:hidden|collapse`, `opacity:0`, `font-size:0`. Cost on
+WCXB: collapsed accordions, inactive carousel slides and fade-in sections are lost
+(about 30 of 1,358 pages lose half their content). `include_hidden_content(true)`
+trades the guard for that content. Residual: hiding through stylesheets or classes,
+the built-in converter, and text output (`html_to_text`) are not covered. Test:
+`html_markkit::tests::hidden_content_skipped_unless_opted_in`.
 
 **TM-CONV-002 — Deeply nested HTML (MITIGATED):**
 The main HTML parser is character-based and iterative. Rich table cells and

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Markdown from HTML is now rendered by markkit (html5ever-based, new default feature `html-markkit`); fetchkit still chooses the content with its focus modes. On 1,358 WCXB pages word F1 rises from 0.73 to 0.81 (main focus), at about 1 ms more per page. Hidden content (`display:none`, `hidden`, `aria-hidden`, `opacity:0`) is now skipped as a prompt-injection guard; `MarkkitHtmlToMarkdownConverter::new().include_hidden_content(true)` keeps it. `HtmlProcessor::new(Box::new(BuiltinHtmlToMarkdownConverter))`, or building without `html-markkit`, restores the previous converter. Requires markkit 0.4.0. On the 70-page CI slice F1 rises from 0.50 to 0.66 (full) and from 0.66 to 0.77 (agent).
+
 - **Breaking:** Markdown and text output now default to `agent` content focus instead of `full` (library, CLI, MCP tool, Python). Pages lose navigation, footers and other boilerplate unless you pass `content_focus: "full"` / `--content-focus full`. Raw HTML output still defaults to `full`. On the WCXB slice, agent scores F1 0.656 against 0.497 for full.
 
 ### Testing

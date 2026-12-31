@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4d3180b462b834c2db7fef203fb6437ff2a8edd63fc5ea4c2cc3d4e2e20c93bf # shrinks to blocks = [Block { tag: "div", words: [0], attr: None, link: false, stray_lt: false }, Block { tag: "div", words: [0], attr: None, link: false, stray_lt: false }], noise = []
+cc c9dd681cb7ef1b4b9484c0a1b40cd88b6d87bbb7740e693894a0991638457797 # shrinks to blocks = [Block { tag: "div", words: [0], attr: None, link: false, stray_lt: false }, Block { tag: "div", words: [0], attr: None, link: false, stray_lt: false }], noise = [(1, Img(0, false))]

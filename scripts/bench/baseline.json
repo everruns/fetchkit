@@ -3,100 +3,99 @@
  "commit": "c039d5ee9f5a3a984a0e167e63aacd04e76e78a9",
  "modes": {
   "full": {
-   "f1": 0.5011,
-   "precision": 0.3881,
-   "recall": 0.9766,
-   "with_recall": 0.8278,
-   "boilerplate_exclusion": 0.1319,
-   "lost_half": 1,
+   "f1": 0.6573,
+   "precision": 0.5563,
+   "recall": 0.956,
+   "with_recall": 0.8493,
+   "boilerplate_exclusion": 0.2479,
+   "lost_half": 2,
    "empty": 0,
-   "markup_leaks": 2,
+   "markup_leaks": 1,
    "leak_pages": {
-    "0635": "elect Gender... Male Female\n\n  Submit\n\n  class=\"logo text-align--cen",
-    "3079": ")\n\nSee all updates (Latest: Jan 22)\n\n\t\t\t\tdata-panel=\"{\"type\":\"PanelGroup\""
+    "3079": "5_9_)\n\nSee all updates (Latest: Jan 22)\n\ndata-panel=\"{\"type\":\"PanelGroup\""
    },
    "f1_by_type": {
-    "article": 0.6336,
-    "collection": 0.351,
-    "documentation": 0.7255,
-    "forum": 0.4914,
-    "listing": 0.5321,
-    "product": 0.2796,
-    "service": 0.4944
+    "article": 0.7289,
+    "collection": 0.5611,
+    "documentation": 0.8381,
+    "forum": 0.7104,
+    "listing": 0.6645,
+    "product": 0.3949,
+    "service": 0.7036
    }
   },
   "main": {
-   "f1": 0.644,
-   "precision": 0.5383,
-   "recall": 0.9613,
-   "with_recall": 0.8046,
-   "boilerplate_exclusion": 0.604,
-   "lost_half": 2,
+   "f1": 0.7571,
+   "precision": 0.6858,
+   "recall": 0.9392,
+   "with_recall": 0.8261,
+   "boilerplate_exclusion": 0.6802,
+   "lost_half": 3,
    "empty": 0,
    "markup_leaks": 1,
    "leak_pages": {
-    "3079": ")\n\nSee all updates (Latest: Jan 22)\n\n\t\t\t\tdata-panel=\"{\"type\":\"PanelGroup\""
+    "3079": "5_9_)\n\nSee all updates (Latest: Jan 22)\n\ndata-panel=\"{\"type\":\"PanelGroup\""
    },
    "f1_by_type": {
-    "article": 0.7982,
-    "collection": 0.4647,
-    "documentation": 0.8122,
-    "forum": 0.6025,
-    "listing": 0.6226,
-    "product": 0.4337,
-    "service": 0.774
+    "article": 0.8224,
+    "collection": 0.6611,
+    "documentation": 0.8628,
+    "forum": 0.7596,
+    "listing": 0.7529,
+    "product": 0.5187,
+    "service": 0.922
    }
   },
   "readable": {
-   "f1": 0.6619,
-   "precision": 0.5591,
-   "recall": 0.955,
-   "with_recall": 0.7836,
-   "boilerplate_exclusion": 0.6873,
-   "lost_half": 2,
+   "f1": 0.7708,
+   "precision": 0.7086,
+   "recall": 0.9318,
+   "with_recall": 0.808,
+   "boilerplate_exclusion": 0.7563,
+   "lost_half": 3,
    "empty": 0,
    "markup_leaks": 1,
    "leak_pages": {
-    "3079": ")\n\nSee all updates (Latest: Jan 22)\n\n\t\t\t\tdata-panel=\"{\"type\":\"PanelGroup\""
+    "3079": "5_9_)\n\nSee all updates (Latest: Jan 22)\n\ndata-panel=\"{\"type\":\"PanelGroup\""
    },
    "f1_by_type": {
-    "article": 0.8084,
-    "collection": 0.4935,
-    "documentation": 0.819,
-    "forum": 0.6641,
-    "listing": 0.6408,
-    "product": 0.4414,
-    "service": 0.7662
+    "article": 0.8365,
+    "collection": 0.6842,
+    "documentation": 0.8854,
+    "forum": 0.8049,
+    "listing": 0.7663,
+    "product": 0.5224,
+    "service": 0.896
    }
   },
   "agent": {
-   "f1": 0.6619,
-   "precision": 0.5591,
-   "recall": 0.955,
-   "with_recall": 0.7836,
-   "boilerplate_exclusion": 0.6873,
-   "lost_half": 2,
+   "f1": 0.7708,
+   "precision": 0.7086,
+   "recall": 0.9318,
+   "with_recall": 0.808,
+   "boilerplate_exclusion": 0.7563,
+   "lost_half": 3,
    "empty": 0,
    "markup_leaks": 1,
    "leak_pages": {
-    "3079": ")\n\nSee all updates (Latest: Jan 22)\n\n\t\t\t\tdata-panel=\"{\"type\":\"PanelGroup\""
+    "3079": "5_9_)\n\nSee all updates (Latest: Jan 22)\n\ndata-panel=\"{\"type\":\"PanelGroup\""
    },
    "f1_by_type": {
-    "article": 0.8084,
-    "collection": 0.4935,
-    "documentation": 0.819,
-    "forum": 0.6641,
-    "listing": 0.6408,
-    "product": 0.4414,
-    "service": 0.7662
+    "article": 0.8365,
+    "collection": 0.6842,
+    "documentation": 0.8854,
+    "forum": 0.8049,
+    "listing": 0.7663,
+    "product": 0.5224,
+    "service": 0.896
    }
   }
  },
  "throughput": {
-  "convert_mb_per_s": 73.65,
-  "convert_ms_per_page": 4.56,
+  "convert_mb_per_s": 44.45,
+  "convert_ms_per_page": 7.56,
   "cpus": 4,
   "e2e_concurrency": 16,
-  "e2e_pages_per_s": 85.78
+  "e2e_pages_per_s": 81.02
  }
 }

@@ -1,5 +1,9 @@
 # Fetchkit Knowledge Update Log
 
+## 2026-12-31
+
+* **markkit renders HTML Markdown**: `HtmlProcessor` defaults to `MarkkitHtmlToMarkdownConverter` (`html-markkit` feature); fetchkit's focus modes still choose the content. Picked from the `html_backends` experiment on 1,358 WCXB dev pages: html5ever under fetchkit's own rules changed nothing and doubled time; markkit end to end (its own main-content detection) scored lower; fetchkit focus + markkit rendering scored best after markkit fixes for form, span, noscript, card and sibling-div wrappers (markkit #143). New threat TM-CONV-006 (hidden-text injection): hidden content skipped by default. See [Fetchers](foundations/fetchers.md), [Threat Model](security/threat-model.md).
+
 ## 2026-12-30
 
 * **Converter testing rule**: AGENTS.md now requires HTML converter changes to go through `html_syntax::canonicalize`, add a generator case to `tests/html_robustness.rs`, and keep the WCXB `empty`/`markup_leaks` counts flat.

@@ -11,7 +11,7 @@ categories.workspace = true
 readme = "../../README.md"
 
 [features]
-default = ["reqwest-tls", "docs-pdf", "docs-markkit"]
+default = ["reqwest-tls", "docs-pdf", "docs-markkit", "html-markkit"]
 # TLS (rustls, reqwest's default provider), HTTP/2, system proxy discovery and
 # gzip/brotli/deflate decoding for the built-in `ReqwestTransport`. Embedders
 # that route all traffic through their own `HttpTransport` disable default
@@ -31,6 +31,9 @@ reqwest-tls = [
 docs-pdf = ["dep:pdf-inspector"]
 # Office documents (DOCX, XLSX/XLSM, XLS, ODS) via markkit.
 docs-markkit = ["dep:markkit", "dep:zip", "dep:quick-xml"]
+# HTML to Markdown rendered by markkit (html5ever); fetchkit still picks the content.
+# Off: the built-in converter renders.
+html-markkit = ["dep:markkit", "markkit/html"]
 # Deprecated in-crate Office converter (DOCX, PPTX, spreadsheets); use docs-markkit.
 docs-office = ["dep:calamine", "dep:zip", "dep:quick-xml"]
 docs-cloudflare = []
@@ -92,5 +95,10 @@ mira-eval = "0.5"
 # HTML robustness tests: property generators and html5ever as the reference parser.
 proptest = "1"
 scraper = "0.27"
+html5ever = "0.39"
 # Builds in-memory DOCX/XLSX fixtures for document tests.
 zip = { workspace = true, features = ["deflate"] }
+
+[[example]]
+name = "html_backends"
+required-features = ["html-markkit"]

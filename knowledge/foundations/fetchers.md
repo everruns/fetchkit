@@ -73,7 +73,15 @@ allowing callers to replace the default content processor registry.
 - Extracts metadata before applying `full`, `main`, `readable`, or `agent` focus.
 - Produces Markdown through a replaceable `HtmlToMarkdownConverter`, plain text,
   or focused raw HTML.
-- Uses `BuiltinHtmlToMarkdownConverter` by default.
+- Renders Markdown with `MarkkitHtmlToMarkdownConverter` (feature `html-markkit`, on by
+  default): fetchkit's focus mode picks the HTML, markkit (html5ever) renders it, with
+  markkit's nav/header/footer excludes cleared so `full` stays the whole page. Hidden
+  content is skipped unless `include_hidden_content(true)` (TM-CONV-006); a markkit error
+  falls back to the built-in converter. Without the feature, or by passing
+  `BuiltinHtmlToMarkdownConverter` to `HtmlProcessor::new`, the built-in scanner
+  converter renders. Text output and metadata always use fetchkit's own code. Choice
+  measured with the `html_backends` example on 1,358 WCXB pages: markkit rendering word
+  F1 0.81 vs 0.73 built-in (main focus), ~1 ms more per page.
 - `DefaultFetcher::with_content_processors()` appends the built-in HTML processor
   when the supplied registry has no processor named `html`, preserving HTML
   conversion for registries that only customize binary formats. Register an

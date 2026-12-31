@@ -12,7 +12,7 @@ use url::Url;
 
 use crate::convert::{
     extract_headings, extract_metadata, extract_readable_content, filter_excessive_newlines,
-    html_to_text, strip_boilerplate, BuiltinHtmlToMarkdownConverter, HtmlToMarkdownConverter,
+    html_to_text, strip_boilerplate, HtmlToMarkdownConverter,
 };
 use crate::documents::{DocumentConversion, DocumentProcessor};
 use crate::{PageMetadata, PageQuality};
@@ -258,8 +258,14 @@ pub struct HtmlProcessor {
 }
 
 impl Default for HtmlProcessor {
+    /// markkit renders Markdown with the `html-markkit` feature (default), else the
+    /// built-in converter. Pass [`crate::BuiltinHtmlToMarkdownConverter`] to
+    /// [`HtmlProcessor::new`] to keep the built-in one.
     fn default() -> Self {
-        Self::new(Box::<BuiltinHtmlToMarkdownConverter>::default())
+        #[cfg(feature = "html-markkit")]
+        return Self::new(Box::<crate::MarkkitHtmlToMarkdownConverter>::default());
+        #[cfg(not(feature = "html-markkit"))]
+        Self::new(Box::<crate::convert::BuiltinHtmlToMarkdownConverter>::default())
     }
 }
 
