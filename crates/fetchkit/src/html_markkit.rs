@@ -65,15 +65,24 @@ fn kept_class_token(token: &str) -> bool {
         || token.starts_with("footnote")
 }
 
+/// Append a raw attribute value for a double-quoted attribute.
+fn push_attr_value(out: &mut String, value: &str) {
+    match memchr::memchr(b'"', value.as_bytes()) {
+        None => out.push_str(value),
+        Some(_) => out.push_str(&value.replace('"', "&quot;")),
+    }
+}
+
 /// Canonical HTML with every attribute markkit ignores removed. Borrows the input
 /// when nothing is dropped.
 fn slim_attributes(html: &str) -> Cow<'_, str> {
     let bytes = html.as_bytes();
     let mut out: Option<String> = None;
     let mut copied = 0;
+    let mut kept = String::new();
     let mut i = 0;
-    while let Some(lt) = bytes[i..].iter().position(|&b| b == b'<').map(|p| i + p) {
-        let Some(gt) = bytes[lt..].iter().position(|&b| b == b'>').map(|p| lt + p) else {
+    while let Some(lt) = memchr::memchr(b'<', &bytes[i..]).map(|p| i + p) {
+        let Some(gt) = memchr::memchr(b'>', &bytes[lt..]).map(|p| lt + p) else {
             break;
         };
         i = gt + 1;
@@ -85,20 +94,22 @@ fn slim_attributes(html: &str) -> Cow<'_, str> {
         if tag.starts_with('/') || name_len == tag.len() {
             continue;
         }
-        let attrs = crate::html_syntax::tag_attributes(tag);
-        let mut kept = String::new();
+        kept.clear();
         let mut dropped = false;
-        for (name, value) in attrs {
+        for (name, value) in crate::html_syntax::tag_attributes(tag) {
             let value = value.unwrap_or("");
             if name.eq_ignore_ascii_case("class") {
-                let tokens: Vec<&str> = value
+                dropped = true;
+                let mut first = true;
+                for token in value
                     .split_ascii_whitespace()
                     .filter(|t| kept_class_token(t))
-                    .collect();
-                dropped = true;
-                if !tokens.is_empty() {
-                    kept.push_str(" class=\"");
-                    kept.push_str(&tokens.join(" ").replace('"', "&quot;"));
+                {
+                    kept.push_str(if first { " class=\"" } else { " " });
+                    first = false;
+                    push_attr_value(&mut kept, token);
+                }
+                if !first {
                     kept.push('"');
                 }
             } else if MARKKIT_ATTRIBUTES
@@ -108,7 +119,7 @@ fn slim_attributes(html: &str) -> Cow<'_, str> {
                 kept.push(' ');
                 kept.push_str(name);
                 kept.push_str("=\"");
-                kept.push_str(&value.replace('"', "&quot;"));
+                push_attr_value(&mut kept, value);
                 kept.push('"');
             } else {
                 dropped = true;
