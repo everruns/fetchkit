@@ -231,11 +231,23 @@ fn page(blocks: &[Block], noise: &[(usize, Noise)], hostile: bool) -> String {
     format!("<html><head><title>w9999</title></head><body>{body}</body></html>")
 }
 
+/// The default Markdown renderer (markkit with `html-markkit`), as `HtmlProcessor` uses it.
+#[cfg(feature = "html-markkit")]
+fn markkit_markdown(html: &str) -> String {
+    use fetchkit::HtmlToMarkdownConverter;
+    fetchkit::MarkkitHtmlToMarkdownConverter::new()
+        .convert(html, &"https://example.com/".parse().unwrap())
+}
+
 fn outputs(html: &str) -> Vec<(&'static str, String)> {
     vec![
         ("markdown", html_to_markdown(html)),
         ("text", html_to_text(html)),
         ("main", html_to_markdown(&strip_boilerplate(html))),
+        #[cfg(feature = "html-markkit")]
+        ("markkit", markkit_markdown(html)),
+        #[cfg(feature = "html-markkit")]
+        ("markkit_main", markkit_markdown(&strip_boilerplate(html))),
     ]
 }
 
@@ -268,7 +280,9 @@ proptest! {
         let html = page(&blocks, &noise, true);
         let want = reference_words(&html);
         prop_assert_eq!(words(&html_to_text(&html)), want.clone(), "text of {}", html);
-        prop_assert_eq!(words(&html_to_markdown(&html)), want, "markdown of {}", html);
+        prop_assert_eq!(words(&html_to_markdown(&html)), want.clone(), "markdown of {}", html);
+        #[cfg(feature = "html-markkit")]
+        prop_assert_eq!(words(&markkit_markdown(&html)), want, "markkit of {}", html);
     }
 
     /// Arbitrary input never panics in any entry point, and output is deterministic.
@@ -296,9 +310,9 @@ fn framework_patterns_keep_content() {
             r#"<div x-data="{open:false}" x-show="items.length > 0" :class="{a: n>1}"><p>Alpine body</p></div>"#,
             &["Alpine body"][..],
         ),
-        // Inline handlers.
+        // Inline handlers (markkit drops button labels as UI chrome).
         (
-            r#"<button onclick="if(a>b){go()}">Click</button><p>After button</p>"#,
+            r#"<a onclick="if(a>b){go()}">Click</a><p>After button</p>"#,
             &["Click", "After button"][..],
         ),
         // WordPress-era conditional comments and `--!>`.
@@ -315,10 +329,23 @@ fn framework_patterns_keep_content() {
         ("<p>line one<br/>line two</p>", &["line one\nline two"][..]),
     ];
     for (html, wanted) in cases {
-        let md = html_to_markdown(html);
-        for want in wanted {
-            assert!(md.contains(want), "{want:?} missing from {md:?} for {html}");
+        for md in [
+            html_to_markdown(html),
+            #[cfg(feature = "html-markkit")]
+            markkit_markdown(html),
+        ] {
+            // Markdown escapes and hard-break spellings differ between renderers.
+            let plain = md
+                .replace("\\<", "<")
+                .replace("\\\n", "\n")
+                .replace("  \n", "\n");
+            for want in wanted {
+                assert!(
+                    plain.contains(want),
+                    "{want:?} missing from {md:?} for {html}"
+                );
+            }
+            assert!(!md.contains("x-show") && !md.contains("onclick"), "{md:?}");
         }
-        assert!(!md.contains("x-show") && !md.contains("onclick"), "{md:?}");
     }
 }

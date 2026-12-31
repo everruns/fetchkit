@@ -12,6 +12,8 @@
 //!   rewriting any heuristic. A tree-native port pays at least the same parse cost.
 //! - `d_markkit_render`: option D, half way. fetchkit picks the content (focus modes),
 //!   markkit renders the Markdown (`HtmlProcessor::new` with a markkit converter).
+//! - `d_markkit_render_noexcl`: the same with markkit's default nav/header/footer
+//!   excludes cleared, since the focus mode already chose the content.
 //! - `d_markkit`: option D, full. markkit does both: `main_content(true)` for
 //!   main/readable/agent, `main_content(false)` for full. No fetchkit heuristics.
 //!
@@ -36,23 +38,34 @@ const MODES: [(&str, ContentFocus); 4] = [
     ("readable", ContentFocus::Readable),
     ("agent", ContentFocus::Agent),
 ];
-const BACKENDS: [&str; 4] = ["current", "c_html5ever", "d_markkit_render", "d_markkit"];
+const BACKENDS: [&str; 5] = [
+    "current",
+    "c_html5ever",
+    "d_markkit_render",
+    "d_markkit_render_noexcl",
+    "d_markkit",
+];
 
-struct MarkkitConverter;
+/// markkit renders what fetchkit's focus mode picked. `keep_excludes: false` clears
+/// markkit's default nav/header/footer excludes: the focus mode already chose.
+struct MarkkitConverter {
+    keep_excludes: bool,
+}
 
 impl HtmlToMarkdownConverter for MarkkitConverter {
     fn convert(&self, html: &str, base_url: &Url) -> String {
-        markkit::Markkit::builder()
-            .base_url(base_url.as_str())
-            .build()
-            .extract_html_sync(html)
-            .unwrap_or_default()
+        let mut builder = markkit::Markkit::builder().base_url(base_url.as_str());
+        if !self.keep_excludes {
+            builder.exclude_selectors = vec!["script".into(), "style".into()];
+        }
+        builder.build().extract_html_sync(html).unwrap_or_default()
     }
 }
 
 struct Backends {
     current: HtmlProcessor,
     markkit_render: HtmlProcessor,
+    markkit_render_noexcl: HtmlProcessor,
 }
 
 /// Parse with scripting disabled: fetchkit runs no JavaScript, so `<noscript>` content is
@@ -101,6 +114,12 @@ async fn run(
             backends.current.process(input(Bytes::from(html))).await
         }
         "d_markkit_render" => backends.markkit_render.process(input(body.clone())).await,
+        "d_markkit_render_noexcl" => {
+            backends
+                .markkit_render_noexcl
+                .process(input(body.clone()))
+                .await
+        }
         "d_markkit" => {
             let html = fetchkit::charset::decode(body, Some("text/html"));
             let markdown = markkit::Markkit::builder()
@@ -153,7 +172,12 @@ async fn main() {
 
     let backends = Backends {
         current: HtmlProcessor::default(),
-        markkit_render: HtmlProcessor::new(Box::new(MarkkitConverter)),
+        markkit_render: HtmlProcessor::new(Box::new(MarkkitConverter {
+            keep_excludes: true,
+        })),
+        markkit_render_noexcl: HtmlProcessor::new(Box::new(MarkkitConverter {
+            keep_excludes: false,
+        })),
     };
 
     let mut timing: BTreeMap<String, Value> = std::fs::read(out.join("timing.json"))

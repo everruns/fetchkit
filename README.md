@@ -47,8 +47,12 @@ select by final URL, response media type, and requested output, then turn
 documents into LLM-friendly content without performing their own network
 requests.
 
-- `HtmlProcessor` - metadata and focused-content extraction followed by native
-  Markdown or text conversion; accepts a custom `HtmlToMarkdownConverter`
+- `HtmlProcessor` - metadata and focused-content extraction followed by Markdown or
+  text conversion. Markdown is rendered by [markkit](https://crates.io/crates/markkit)
+  (`html-markkit` feature, default), which skips hidden content as a prompt-injection
+  guard (`MarkkitHtmlToMarkdownConverter::new().include_hidden_content(true)` keeps
+  it). Pass `BuiltinHtmlToMarkdownConverter`, or any custom `HtmlToMarkdownConverter`,
+  to `HtmlProcessor::new` to replace it
 - `DocumentProcessor` - PDF and Office documents to Markdown through a
   configurable chain of document converters (see [Document conversion](#document-conversion))
 

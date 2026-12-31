@@ -91,6 +91,8 @@ mod error;
 pub mod fetchers;
 pub mod file_saver;
 pub mod headers;
+#[cfg(feature = "html-markkit")]
+mod html_markkit;
 mod html_syntax;
 pub mod map;
 pub mod probe_cache;
@@ -126,6 +128,8 @@ pub use fetchers::{
     YouTubeFetcher,
 };
 pub use file_saver::{FileSaveError, FileSaver, LocalFileSaver, SaveResult};
+#[cfg(feature = "html-markkit")]
+pub use html_markkit::MarkkitHtmlToMarkdownConverter;
 pub use probe_cache::AgentProbeCache;
 pub use tool::{
     Tool, ToolBuilder, ToolExecution, ToolImage, ToolOutput, ToolOutputMetadata, ToolService,
