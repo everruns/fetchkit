@@ -1702,6 +1702,18 @@ fn pieces(html: &str) -> impl Iterator<Item = Piece<'_>> {
     })
 }
 
+/// [`pieces`] with each piece's byte offset (a tag's offset is its `<`).
+fn pieces_with_offsets(html: &str) -> impl Iterator<Item = (usize, Piece<'_>)> {
+    let base = html.as_ptr() as usize;
+    pieces(html).map(move |piece| {
+        let offset = match &piece {
+            Piece::Text(text) => text.as_ptr() as usize - base,
+            Piece::Tag { tag, .. } => tag.as_ptr() as usize - base - 1,
+        };
+        (offset, piece)
+    })
+}
+
 /// Append `text` with character references decoded.
 fn push_decoded_text(out: &mut String, text: &str) {
     if !text.contains('&') {
@@ -2390,116 +2402,62 @@ fn extract_main_content(html: &str) -> Option<String> {
 
 /// Extract the inner content of the first occurrence of a given tag.
 fn extract_tag_content(html: &str, target: &str) -> Option<String> {
-    let mut chars = html.chars().peekable();
+    // Same depth rules as the char scanner this replaced: a stray close before the
+    // first open drives depth negative, and only the open reaching depth 1 starts
+    // the capture. The capture is the verbatim slice between open and close.
     let mut depth = 0i32;
-    let mut capturing = false;
-    let mut output = String::new();
-
-    while let Some(c) = chars.next() {
-        if c == '<' {
-            let mut tag = String::new();
-            while let Some(&next) = chars.peek() {
-                if next == '>' {
-                    chars.next();
-                    break;
-                }
-                tag.push(chars.next().unwrap());
-            }
-
-            let tag_lower = tag.to_lowercase();
-            let is_closing = tag_lower.starts_with('/');
-            let tag_name = if is_closing {
-                tag_lower[1..].split_whitespace().next().unwrap_or("")
-            } else {
-                tag_lower.split_whitespace().next().unwrap_or("")
-            };
-
-            if tag_name == target {
-                if is_closing {
-                    depth -= 1;
-                    if depth == 0 && capturing {
-                        return Some(output);
-                    }
-                } else if !tag.ends_with('/') {
-                    depth += 1;
-                    if depth == 1 && !capturing {
-                        capturing = true;
-                        continue;
-                    }
+    let mut start: Option<usize> = None;
+    for (offset, piece) in pieces_with_offsets(html) {
+        let Piece::Tag { tag, name, closing } = piece else {
+            continue;
+        };
+        if name != target {
+            continue;
+        }
+        if closing {
+            depth -= 1;
+            if depth == 0 {
+                if let Some(start) = start {
+                    return Some(html[start..offset].to_string());
                 }
             }
-
-            if capturing {
-                output.push('<');
-                output.push_str(&tag);
-                output.push('>');
+        } else if !tag.ends_with('/') {
+            depth += 1;
+            if depth == 1 && start.is_none() {
+                start = Some(offset + tag.len() + 2);
             }
-        } else if capturing {
-            output.push(c);
         }
     }
-
     None
 }
 
-/// Extract content of the first element with a given role attribute.
 fn extract_role_content(html: &str, role: &str) -> Option<String> {
-    let mut chars = html.chars().peekable();
-    let mut capture_tag: Option<String> = None;
+    let mut capture: Option<(Cow<'_, str>, usize)> = None;
     let mut depth = 0i32;
-    let mut output = String::new();
-
-    while let Some(c) = chars.next() {
-        if c == '<' {
-            let mut tag = String::new();
-            while let Some(&next) = chars.peek() {
-                if next == '>' {
-                    chars.next();
-                    break;
-                }
-                tag.push(chars.next().unwrap());
-            }
-
-            let tag_lower = tag.to_lowercase();
-            let is_closing = tag_lower.starts_with('/');
-            let tag_name = if is_closing {
-                tag_lower[1..].split_whitespace().next().unwrap_or("")
-            } else {
-                tag_lower.split_whitespace().next().unwrap_or("")
-            };
-
-            if let Some(ref target) = capture_tag {
-                if tag_name == target.as_str() {
-                    if is_closing {
-                        depth -= 1;
-                        if depth == 0 {
-                            return Some(output);
-                        }
-                    } else if !tag.ends_with('/') {
-                        depth += 1;
+    for (offset, piece) in pieces_with_offsets(html) {
+        let Piece::Tag { tag, name, closing } = piece else {
+            continue;
+        };
+        if let Some((target, start)) = &capture {
+            if name == *target {
+                if closing {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(html[*start..offset].to_string());
                     }
-                }
-
-                if depth > 0 {
-                    output.push('<');
-                    output.push_str(&tag);
-                    output.push('>');
-                }
-            } else if !is_closing {
-                // Check for role attribute
-                if let Some(attr_role) = extract_attribute(&tag, "role") {
-                    if attr_role.eq_ignore_ascii_case(role) && !tag.ends_with('/') {
-                        capture_tag = Some(tag_name.to_string());
-                        depth = 1;
-                        continue;
-                    }
+                } else if !tag.ends_with('/') {
+                    depth += 1;
                 }
             }
-        } else if capture_tag.is_some() && depth > 0 {
-            output.push(c);
+        } else if !closing
+            && !tag.ends_with('/')
+            && contains_ascii_ci(tag.as_bytes(), b"role")
+            && extract_attribute(tag, "role").is_some_and(|r| r.eq_ignore_ascii_case(role))
+        {
+            capture = Some((name, offset + tag.len() + 2));
+            depth = 1;
         }
     }
-
     None
 }
 
