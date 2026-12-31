@@ -70,7 +70,7 @@ tower = { version = "0.5", features = ["util"] }
 
 # Binary document extraction
 pdf-inspector = "1.27.2"
-markkit = { git = "https://github.com/everruns/markkit", rev = "640046a1ee354692c811d37e204d1c2c59604e67", default-features = false, features = ["docx", "spreadsheet"] }
+markkit = { git = "https://github.com/everruns/markkit", rev = "7c56b66417adf43cacc042b6a58440572b2c0626", default-features = false, features = ["docx", "spreadsheet"] }
 calamine = { version = "0.41", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 quick-xml = "0.43"
