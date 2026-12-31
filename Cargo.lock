@@ -911,6 +911,7 @@ dependencies = [
  "httpdate",
  "libc",
  "markkit",
+ "memchr",
  "mira-eval",
  "pdf-inspector",
  "percent-encoding",

@@ -2337,10 +2337,7 @@ impl TextIndex {
             }
             marks.push((i, now));
             in_word = false;
-            let end = lower[i..]
-                .iter()
-                .position(|&c| c == b'>')
-                .map_or(lower.len(), |p| i + p + 1);
+            let end = memchr::memchr(b'>', &lower[i..]).map_or(lower.len(), |p| i + p + 1);
             let tag = &lower[i + 1..end.saturating_sub(1).max(i + 1)];
             let closing = tag.first() == Some(&b'/');
             let name_start = usize::from(closing);
@@ -2480,28 +2477,20 @@ const BOILERPLATE_ROLES: &[&str] = &["navigation", "banner", "contentinfo", "com
 /// Copies text and tags as slices (no per-char pushes or per-tag allocations);
 /// input is canonical, so every `<` opens a tag ending at the next `>`.
 fn strip_boilerplate_elements(html: &str) -> String {
+    // Kept spans are copied in runs: a tag is only looked at, not re-pushed.
     let bytes = html.as_bytes();
     let mut output = String::with_capacity(html.len());
+    let mut copied = 0;
     let mut skip_depth = 0i32;
     let mut skip_tag: &[u8] = b"";
     let mut i = 0;
 
-    while i < bytes.len() {
-        let Some(lt) = find_byte(bytes, i, b'<') else {
-            if skip_depth == 0 {
-                output.push_str(&html[i..]);
-            }
-            break;
-        };
-        if skip_depth == 0 {
-            output.push_str(&html[i..lt]);
-        }
+    while let Some(lt) = find_byte(bytes, i, b'<') {
         let (tag_end, next) = match find_byte(bytes, lt + 1, b'>') {
             Some(gt) => (gt, gt + 1),
             None => (bytes.len(), bytes.len()),
         };
-        let tag = &html[lt + 1..tag_end];
-        let tb = tag.as_bytes();
+        let tb = &bytes[lt + 1..tag_end];
         let is_closing = tb.first() == Some(&b'/');
         let name_from = usize::from(is_closing);
         let name_len = tb[name_from..]
@@ -2509,7 +2498,7 @@ fn strip_boilerplate_elements(html: &str) -> String {
             .position(|c| c.is_ascii_whitespace())
             .unwrap_or(tb.len() - name_from);
         let name = &tb[name_from..name_from + name_len];
-        let self_closing = tag.ends_with('/');
+        let self_closing = tb.last() == Some(&b'/');
         i = next;
 
         if skip_depth > 0 {
@@ -2518,6 +2507,9 @@ fn strip_boilerplate_elements(html: &str) -> String {
                     skip_depth -= 1;
                 } else if !self_closing {
                     skip_depth += 1;
+                }
+                if skip_depth == 0 {
+                    copied = next;
                 }
             }
             continue;
@@ -2529,7 +2521,7 @@ fn strip_boilerplate_elements(html: &str) -> String {
                 .any(|t| name.eq_ignore_ascii_case(t.as_bytes()));
             let is_boilerplate_role = !is_boilerplate_tag
                 && contains_ascii_ci(tb, b"role")
-                && extract_attribute(tag, "role")
+                && extract_attribute(&html[lt + 1..tag_end], "role")
                     .map(|r| {
                         BOILERPLATE_ROLES
                             .iter()
@@ -2537,31 +2529,41 @@ fn strip_boilerplate_elements(html: &str) -> String {
                     })
                     .unwrap_or(false);
             if is_boilerplate_tag || is_boilerplate_role {
+                output.push_str(&html[copied..lt]);
                 skip_tag = name;
                 skip_depth = 1;
-                continue;
             }
         }
-
-        output.push('<');
-        output.push_str(tag);
-        output.push('>');
     }
-
+    // Unclosed boilerplate runs to the end of the document.
+    if skip_depth == 0 {
+        output.push_str(&html[copied..]);
+        if tail_unterminated(bytes) {
+            output.push('>');
+        }
+    }
     output
 }
 
-fn find_byte(bytes: &[u8], from: usize, needle: u8) -> Option<usize> {
-    bytes
-        .get(from..)?
-        .iter()
-        .position(|&b| b == needle)
-        .map(|p| from + p)
+/// The last `<` has no `>`: the old scanner closed such a tag with `>`.
+fn tail_unterminated(bytes: &[u8]) -> bool {
+    match memchr::memrchr(b'<', bytes) {
+        Some(lt) => memchr::memchr(b'>', &bytes[lt..]).is_none(),
+        None => false,
+    }
 }
 
+fn find_byte(bytes: &[u8], from: usize, needle: u8) -> Option<usize> {
+    memchr::memchr(needle, bytes.get(from..)?).map(|p| from + p)
+}
+
+/// ASCII case-insensitive search for a lowercase `needle`.
 fn contains_ascii_ci(hay: &[u8], needle: &[u8]) -> bool {
-    hay.windows(needle.len())
-        .any(|w| w.eq_ignore_ascii_case(needle))
+    let (first, rest) = (needle[0], &needle[1..]);
+    memchr::memchr2_iter(first, first.to_ascii_uppercase(), hay).any(|p| {
+        hay.get(p + 1..p + needle.len())
+            .is_some_and(|w| w.eq_ignore_ascii_case(rest))
+    })
 }
 
 #[cfg(test)]
@@ -3370,6 +3372,19 @@ mod tests {
                 html.len()
             );
         }
+    }
+
+    #[test]
+    fn test_strip_boilerplate_elements_edges() {
+        let html = r#"<p>a</p><nav><nav>x</nav></nav><div ROLE="Navigation">y</div><p>b</p><div class="rolex">c</div><p>tail"#;
+        assert_eq!(
+            strip_boilerplate_elements(html),
+            r#"<p>a</p><p>b</p><div class="rolex">c</div><p>tail"#
+        );
+        assert_eq!(strip_boilerplate_elements("<p>x</p><b"), "<p>x</p><b>");
+        assert_eq!(strip_boilerplate_elements("<p>x</p><footer>z"), "<p>x</p>");
+        assert!(contains_ascii_ci(b"div RoLe=x", b"role"));
+        assert!(!contains_ascii_ci(b"div rol", b"role"));
     }
 
     #[test]
