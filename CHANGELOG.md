@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- The HTML canonicalizer scans with `memchr` and byte checks instead of char patterns, and collects a tag's attributes only when the tag must be rewritten: ~60% fewer instructions, same output.
+
 - Boilerplate stripping copies kept HTML in runs and finds tags with `memchr`; the per-tag `role` check no longer scans every attribute window. Focused-page processing uses ~19% fewer instructions with identical output.
 
 - Before markkit renders focused HTML, fetchkit drops the attributes markkit never reads (utility classes, `data-*`, event handlers), which were over half the bytes html5ever tokenized on docs pages. Markdown output is unchanged (byte-identical on the WCXB slice in every focus mode); rendering takes about 25% less time. Converters get this through the new `HtmlToMarkdownConverter::convert_canonical` hook (defaults to `convert`).

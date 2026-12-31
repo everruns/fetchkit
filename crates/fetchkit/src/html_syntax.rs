@@ -89,7 +89,7 @@ fn scan_attributes<'a>(
         match b.get(j) {
             None => return None,
             Some(&q @ (b'"' | b'\'')) => {
-                let end = s[j + 1..].find(q as char)? + j + 1;
+                let end = memchr::memchr(q, &b[j + 1..])? + j + 1;
                 attr(name, Some(&s[j + 1..end]));
                 i = end + 1;
             }
@@ -98,8 +98,9 @@ fn scan_attributes<'a>(
                 i = j;
             }
             Some(_) => {
-                let end = s[j..]
-                    .find(|c: char| c.is_ascii_whitespace() || c == '>')
+                let end = b[j..]
+                    .iter()
+                    .position(|&c| c.is_ascii_whitespace() || c == b'>')
                     .map_or(b.len(), |p| j + p);
                 attr(name, Some(&s[j..end]));
                 i = end;
@@ -280,10 +281,7 @@ pub(crate) fn canonicalize(html: &str) -> Cow<'_, str> {
         kept_until: 0,
     };
     let mut i = 0;
-    while let Some(off) = b
-        .get(i..)
-        .and_then(|rest| rest.iter().position(|&c| c == b'<'))
-    {
+    while let Some(off) = b.get(i..).and_then(|rest| memchr::memchr(b'<', rest)) {
         let lt = i + off;
         let next = b.get(lt + 1).copied();
         i = match next {
@@ -329,23 +327,24 @@ fn start_tag(html: &str, lt: usize, w: &mut Rewriter<'_>) -> usize {
     let b = html.as_bytes();
     let name_end = tag_name_end(b, lt + 1);
     let name = &html[lt + 1..name_end];
-    let mut attrs: Vec<(&str, Option<&str>)> = Vec::new();
-    let Some(scan) = scan_attributes(html, name_end, |n, v| attrs.push((n, v))) else {
+    // Most tags are copied verbatim: attributes are collected only for a rewrite.
+    let mut quoted_name = false;
+    let Some(scan) = scan_attributes(html, name_end, |n, _| {
+        quoted_name |= n.bytes().any(|c| c == b'"' || c == b'\'');
+    }) else {
         // EOF inside a tag: the spec emits nothing.
         w.replace(lt, html.len(), |_| {});
         return html.len();
     };
     let tag_end = scan.gt + 1;
-    if name.contains('<') {
+    if name.as_bytes().contains(&b'<') {
         // Junk element name (`<a<b>`): renders nothing itself, its content stays.
         w.replace(lt, tag_end, |_| {});
         return tag_end;
     }
-    let inner = &html[lt + 1..scan.gt];
+    let inner = &b[lt + 1..scan.gt];
     let glued_slash = scan.self_closing && b.get(name_end) == Some(&b'/');
-    let needs_rewrite = glued_slash
-        || inner.contains(['<', '>'])
-        || attrs.iter().any(|(n, _)| n.contains(['"', '\'']));
+    let needs_rewrite = glued_slash || memchr::memchr2(b'<', b'>', inner).is_some() || quoted_name;
 
     if name.eq_ignore_ascii_case("noscript") {
         return noscript(html, lt, tag_end, w);
@@ -361,7 +360,13 @@ fn start_tag(html: &str, lt: usize, w: &mut Rewriter<'_>) -> usize {
         return end;
     }
 
+    let collect_attrs = || {
+        let mut attrs: Vec<(&str, Option<&str>)> = Vec::new();
+        scan_attributes(html, name_end, |n, v| attrs.push((n, v)));
+        attrs
+    };
     let write_tag = |out: &mut String| {
+        let attrs = collect_attrs();
         out.push('<');
         out.push_str(name);
         for (n, v) in &attrs {
