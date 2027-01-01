@@ -103,7 +103,7 @@ not part of the default release-build smoke path.
 ```
 crates/
 ├── fetchkit/           # Core library - types, fetch logic, HTML conversion
-├── fetchkit-cli/       # CLI binary and MCP server
+├── fetchkit-cli/       # CLI (`fk`, also `fetchkit`) and MCP server
 └── fetchkit-python/    # Python bindings (PyO3)
 knowledge/              # Canonical OKF v0.2 engineering knowledge
 ```
@@ -307,10 +307,10 @@ cargo test --workspace -- --nocapture
 cargo test --workspace test_name
 
 # Test CLI directly
-cargo run -p webfetch-cli -- --url https://example.com --as-markdown
+cargo run -p fetchkit-cli -- fetch https://example.com   # runs `fk`
 
 # Test MCP server
-cargo run -p webfetch-cli -- mcp
+cargo run -p fetchkit-cli -- mcp
 ```
 
 Tests use `wiremock` for HTTP mocking (no real external network calls). See `knowledge/foundations/tool-contract.md` for test requirements.

@@ -40,8 +40,8 @@ The hardened profile does all of this:
 CLI and MCP equivalents:
 
 ```bash
-fetchkit fetch https://example.com --hardened
-fetchkit mcp --hardened
+fk fetch https://example.com --hardened
+fk mcp --hardened
 ```
 
 ## What fetchkit cannot guarantee
@@ -79,7 +79,7 @@ let tool = Tool::builder()
 ```
 
 ```bash
-fetchkit fetch https://example.com --hardened --allow-env-proxy
+fk fetch https://example.com --hardened --allow-env-proxy
 ```
 
 If you need a proxy, prefer a dedicated egress proxy with explicit policy over ambient proxy settings that every process inherits.

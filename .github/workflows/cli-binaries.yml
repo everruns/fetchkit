@@ -1,0 +1,195 @@
+# Prebuilt `fk` CLI binaries + Homebrew formula (everruns/homebrew-tap).
+# Decisions:
+# - Same shape as everruns/bashkit cli-binaries.yml: dispatched by release.yml
+#   after the GitHub Release exists (GITHUB_TOKEN-created releases do not fire
+#   `release: published`). Builds only the commit the validated tag points at.
+#   Same shape as everruns/markkit cli-binaries.yml (`mk`).
+# - Command is `fk`; `fetchkit` is the same program under the product name. The
+#   archive ships both binaries; the formula installs both.
+# - Formula is named `fetchkit` (`brew install everruns/tap/fetchkit`).
+#   homebrew-core has no `fk` formula, so no conflicts_with.
+# - Default CLI features (rustls TLS, PDF via pdf-inspector, Office via markkit).
+# - The tap PAT lives only in the `homebrew-tap` environment (deployment policy:
+#   `v*` tags), read by the push step alone, passed via askpass, never in URLs.
+name: Publish CLI Binaries
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g., v0.8.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  validate-tag:
+    name: Validate release tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.validate.outputs.tag }}
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Validate workflow input
+        id: validate
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: tag must match vMAJOR.MINOR.PATCH (for example, v0.8.0)." >&2
+            exit 1
+          fi
+          echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.validate.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify tag source
+        id: source
+        env:
+          TAG: ${{ steps.validate.outputs.tag }}
+        run: |
+          git fetch --force origin main:refs/remotes/origin/main "refs/tags/$TAG:refs/tags/$TAG"
+          TAG_SHA=$(git rev-list -n 1 "$TAG")
+          git checkout --detach "$TAG_SHA"
+          VERSION="${TAG#v}"
+          CARGO_VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "Error: tag $TAG does not match Cargo.toml version $CARGO_VERSION" >&2
+            exit 1
+          fi
+          if [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
+            echo "Error: workflow ref $GITHUB_SHA does not match tag $TAG at $TAG_SHA" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$TAG_SHA" origin/main; then
+            echo "Error: release tag $TAG ($TAG_SHA) is not reachable from origin/main" >&2
+            exit 1
+          fi
+          echo "sha=$TAG_SHA" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build CLI (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    needs: validate-tag
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+          - target: x86_64-apple-darwin
+            runner: macos-latest
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate-tag.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+
+      - name: Build CLI binaries
+        run: cargo build --locked --release --target ${{ matrix.target }} -p fetchkit-cli --bins
+
+      - name: Smoke test
+        if: matrix.target != 'x86_64-apple-darwin' || runner.arch == 'X64'
+        run: |
+          BIN=target/${{ matrix.target }}/release
+          "$BIN/fk" --version
+          "$BIN/fetchkit" --version
+          "$BIN/fk" fetch --help | grep -q 'Usage: fk fetch'
+
+      - name: Package binaries
+        env:
+          ARCHIVE: fetchkit-${{ matrix.target }}.tar.gz
+        run: |
+          # LICENSE + THIRD_PARTY_NOTICES.md ride along (adapted MIT code needs its notice).
+          mkdir dist
+          cp target/${{ matrix.target }}/release/fk target/${{ matrix.target }}/release/fetchkit LICENSE THIRD_PARTY_NOTICES.md dist/
+          tar czf "$GITHUB_WORKSPACE/$ARCHIVE" -C dist fk fetchkit LICENSE THIRD_PARTY_NOTICES.md
+          shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate-tag.outputs.tag }}
+          ARCHIVE: fetchkit-${{ matrix.target }}.tar.gz
+        run: gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" --clobber
+
+  update-homebrew:
+    name: Update Homebrew formula
+    needs: [validate-tag, build]
+    runs-on: ubuntu-latest
+    environment: homebrew-tap
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate-tag.outputs.sha }}
+          persist-credentials: false
+
+      - name: Download SHA256 checksums from release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.validate-tag.outputs.tag }}
+        run: |
+          mkdir sums
+          for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu; do
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir sums \
+              --pattern "fetchkit-${target}.tar.gz.sha256"
+          done
+
+      - name: Generate Homebrew formula
+        env:
+          TAG: ${{ needs.validate-tag.outputs.tag }}
+        run: |
+          python3 scripts/homebrew_formula.py --tag "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --sums sums > fetchkit.rb
+          cat fetchkit.rb
+
+      - name: Push formula to homebrew-tap
+        env:
+          GH_PAT: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          TAG: ${{ needs.validate-tag.outputs.tag }}
+        run: |
+          if [[ -z "${GH_PAT:-}" ]]; then
+            echo "::error::HOMEBREW_TAP_GITHUB_TOKEN is not set in the homebrew-tap environment"
+            exit 1
+          fi
+          ASKPASS_SCRIPT=$(mktemp)
+          cat > "$ASKPASS_SCRIPT" <<'EOF'
+          #!/usr/bin/env sh
+          case "$1" in
+            *Username*) echo "x-access-token" ;;
+            *Password*) echo "$GH_PAT" ;;
+          esac
+          EOF
+          chmod 700 "$ASKPASS_SCRIPT"
+          export GIT_ASKPASS="$ASKPASS_SCRIPT" GIT_TERMINAL_PROMPT=0
+          trap 'rm -f "$ASKPASS_SCRIPT"; unset GH_PAT' EXIT
+
+          git clone "https://github.com/everruns/homebrew-tap.git" tap
+          cp fetchkit.rb tap/Formula/fetchkit.rb
+          cd tap
+          git config user.name "Mykhailo Chalyi"
+          git config user.email "mike@chaliy.name"
+          git add Formula/fetchkit.rb
+          git diff --cached --quiet && echo "No changes to commit" && exit 0
+          git commit -m "fetchkit ${TAG#v}"
+          git push origin main

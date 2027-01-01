@@ -117,7 +117,17 @@ cloudflare_account_id=..., cloudflare_api_token=...)`.
 
 ## Installation
 
-### From crates.io (recommended)
+The command is `fk` (`fetchkit` also works: same program).
+
+### Homebrew (macOS, Linux x86_64)
+
+```bash
+brew install everruns/tap/fetchkit
+```
+
+Prebuilt archives are also attached to each [GitHub Release](https://github.com/everruns/fetchkit/releases).
+
+### From crates.io
 
 ```bash
 cargo install fetchkit-cli
@@ -141,42 +151,42 @@ cargo install --path crates/fetchkit-cli
 
 ```bash
 # Fetch URL (outputs markdown with frontmatter)
-fetchkit fetch https://example.com
+fk fetch https://example.com
 
 # Output as JSON instead
-fetchkit fetch https://example.com -o json
+fk fetch https://example.com -o json
 
 # Custom user agent
-fetchkit fetch https://example.com --user-agent "MyBot/1.0"
+fk fetch https://example.com --user-agent "MyBot/1.0"
 
 # Hardened outbound policy for cluster/data-plane use
-fetchkit fetch https://example.com --hardened
+fk fetch https://example.com --hardened
 
 # Discover a small same-origin page map for an agent
-fetchkit fetch https://example.com --content-focus agent --crawl --max-pages 5
-fetchkit fetch https://example.com --include-selector article --exclude-selector .ads
+fk fetch https://example.com --content-focus agent --crawl --max-pages 5
+fk fetch https://example.com --include-selector article --exclude-selector .ads
 
 # List a site's URLs (robots.txt, sitemaps, llms.txt, start-page links)
-fetchkit map https://docs.example.com --limit 200 --include-path '^/guides/' --search install
-fetchkit map https://docs.example.com --sitemap only -o json
+fk map https://docs.example.com --limit 200 --include-path '^/guides/' --search install
+fk map https://docs.example.com --sitemap only -o json
 
 # Several URLs at once (in order; JSON lines with -o json), or from a file
-fetchkit fetch https://example.com https://example.org --concurrency 4 -o json
-fetchkit fetch --urls-file urls.txt
+fk fetch https://example.com https://example.org --concurrency 4 -o json
+fk fetch --urls-file urls.txt
 
 # Custom request headers (sent to the URL's origin only)
-fetchkit fetch https://example.com -H 'Accept-Language: uk' -H 'Cookie: session=...'
+fk fetch https://example.com -H 'Accept-Language: uk' -H 'Cookie: session=...'
 
 # Crawl a whole site into Markdown files (resumable), politely
-fetchkit crawl https://docs.example.com --out ./site --limit 500 --include-path '^/guides/'
-fetchkit crawl https://docs.example.com --out ./site --limit 1000 --resume
-fetchkit crawl https://docs.example.com --limit 20 -o json   # JSON lines on stdout
+fk crawl https://docs.example.com --out ./site --limit 500 --include-path '^/guides/'
+fk crawl https://docs.example.com --out ./site --limit 1000 --resume
+fk crawl https://docs.example.com --limit 20 -o json   # JSON lines on stdout
 
 # Optional JS/DOM rendering for simple SPAs/docs (requires render-rakers feature)
-fetchkit fetch https://example.com/app --render-rakers
+fk fetch https://example.com/app --render-rakers
 
 # Show full documentation
-fetchkit --llmtxt
+fk --llmtxt
 ```
 
 Default output is markdown with YAML frontmatter:
@@ -213,10 +223,10 @@ JSON output (`-o json`):
 Run as a Model Context Protocol server:
 
 ```bash
-fetchkit mcp
+fk mcp
 
 # Hardened profile for cluster/data-plane use
-fetchkit mcp --hardened
+fk mcp --hardened
 ```
 
 Exposes `fetchkit` tool over JSON-RPC 2.0 stdio transport. Returns markdown with frontmatter (same format as CLI). Compatible with Claude Desktop and other MCP clients.

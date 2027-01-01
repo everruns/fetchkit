@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The CLI command is now `fk` (like markkit's `mk`). `fetchkit` stays installed as the same program; `cargo install fetchkit-cli` installs both. Releases attach prebuilt `fk` binaries for macOS (arm64, x86_64) and Linux x86_64 and update the Homebrew formula: `brew install everruns/tap/fetchkit`.
+
 ### Changed
 
 - Markdown from HTML is now rendered by markkit (html5ever-based, new default feature `html-markkit`); fetchkit still chooses the content with its focus modes. On 1,358 WCXB pages word F1 rises from 0.73 to 0.81 (main focus), at about 1 ms more per page. Hidden content (`display:none`, `hidden`, `aria-hidden`, `opacity:0`) is now skipped as a prompt-injection guard; `MarkkitHtmlToMarkdownConverter::new().include_hidden_content(true)` keeps it. `HtmlProcessor::new(Box::new(BuiltinHtmlToMarkdownConverter))`, or building without `html-markkit`, restores the previous converter. Requires markkit 0.4.0. On the 70-page CI slice F1 rises from 0.50 to 0.66 (full) and from 0.66 to 0.77 (agent).

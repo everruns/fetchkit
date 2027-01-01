@@ -193,7 +193,9 @@ Provide a builder to configure tool options, including:
 
 ### CLI
 
-- Binary name: `fetchkit`.
+- Command: `fk` (primary). `fetchkit` is the same program under the product name;
+  `cargo install fetchkit-cli` and the Homebrew formula (`everruns/tap/fetchkit`)
+  install both. Usage text follows argv[0]; `--version` prints `fetchkit X.Y.Z`.
 - CLI provides a convenient interface optimized for LLM consumption.
 - The CLI is a library: `fetchkit_cli::run(args, &dyn CliHost) -> i32` (crate
   `fetchkit-cli`, lib name `fetchkit_cli`). The binary is a thin wrapper over
@@ -298,7 +300,7 @@ Provide a builder to configure tool options, including:
 
 ### Several URLs (CLI)
 
-- `fetchkit fetch URL...` or `--urls-file FILE`: concurrent (`--concurrency`, default 5,
+- `fk fetch URL...` or `--urls-file FILE`: concurrent (`--concurrency`, default 5,
   max 20), printed in input order; `-o json` gives JSON lines; a failed URL prints its
   error (frontmatter or `{"url","error"}`), the rest continue, exit code 1. Library:
   `batch_fetch_with_options`.

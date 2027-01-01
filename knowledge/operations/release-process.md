@@ -111,6 +111,24 @@ cargo build --workspace --exclude fetchkit-python --release
   `gh workflow run publish.yml` (requires `actions: write` permission). The
   publish workflow's `release.published` trigger still covers releases created
   through the GitHub UI or by a PAT-authenticated workflow.
+- Also dispatch `cli-binaries.yml` with the same tag.
+
+#### CLI Binaries Workflow
+
+`.github/workflows/cli-binaries.yml` (same shape as markkit's and bashkit's) must:
+
+- Validate the tag (`vX.Y.Z`, matches root `Cargo.toml`, reachable from `main`)
+  and build only the commit it points at
+- Build `fk` and `fetchkit` for `aarch64-apple-darwin`, `x86_64-apple-darwin`,
+  `x86_64-unknown-linux-gnu`; smoke test them
+- Upload `fetchkit-<target>.tar.gz` (binaries, LICENSE, THIRD_PARTY_NOTICES.md)
+  and its `.sha256` to the GitHub Release
+- Render `Formula/fetchkit.rb` with `scripts/homebrew_formula.py` (validates tag,
+  repo, checksums so release metadata can't inject Ruby) and push it to
+  `everruns/homebrew-tap`
+- Read `HOMEBREW_TAP_GITHUB_TOKEN` only in the `homebrew-tap` environment, only in
+  the push step, via `GIT_ASKPASS`. Without it binaries still upload; only the
+  formula push fails
 
 #### Publish Workflow
 
@@ -165,6 +183,9 @@ remaining failed publishing job after checking the registry state.
 - Human reviews and merges the release PR
 - CI creates the GitHub Release after merge
 - CI publishes crates after the GitHub Release is published
+- CI uploads prebuilt `fk` binaries and updates the Homebrew formula
+- One-time setup: `homebrew-tap` environment with `HOMEBREW_TAP_GITHUB_TOKEN`
+  (write access to `everruns/homebrew-tap`), as in markkit
 
 ### Rollback
 
