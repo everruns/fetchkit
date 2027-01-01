@@ -14,10 +14,10 @@ public metadata fetchers.
 | X / Twitter (existing) | `https://x.com/user/status/123`, `twitter.com/user/status/123` | `twitter_tweet` |
 
 ```sh
-fetchkit fetch 'https://www.tiktok.com/@scout2015/video/6718335390845095173'
-fetchkit fetch 'https://www.youtube.com/shorts/jNQXAC9IVRw'
-fetchkit fetch 'https://vimeo.com/863362136'
-fetchkit fetch 'https://soundcloud.com/forss/flickermood'
+fk fetch 'https://www.tiktok.com/@scout2015/video/6718335390845095173'
+fk fetch 'https://www.youtube.com/shorts/jNQXAC9IVRw'
+fk fetch 'https://vimeo.com/863362136'
+fk fetch 'https://soundcloud.com/forss/flickermood'
 ```
 
 TikTok, Vimeo and SoundCloud return Markdown containing the public title, author,

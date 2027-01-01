@@ -2,6 +2,8 @@
 
 ## 2027-01-01
 
+* **CLI is `fk`**: the command is now `fk`, same as markkit's `mk`; `fetchkit` stays as the same program. Releases also upload prebuilt macOS/Linux binaries and update `everruns/tap/fetchkit` (`cli-binaries.yml`). See [Tool Contract](foundations/tool-contract.md), [Release Process](operations/release-process.md).
+
 * **JSON-LD from markkit's events**: on the markkit page path JSON-LD blocks are read from `ld+json` script text in markkit's events instead of a second scan of the raw page (same block and byte limits). Script text inside comments or `<template>` is no longer read there. Output identical on the 372-page harness.
 
 ## 2026-12-31

@@ -74,5 +74,9 @@ jobs:
           gh workflow run publish.yml \
             --ref "${{ steps.version.outputs.tag }}" \
             -f release_tag="${{ steps.version.outputs.tag }}"
+          # Prebuilt `fk` binaries on the Release + Homebrew formula in everruns/homebrew-tap.
+          gh workflow run cli-binaries.yml \
+            --ref "${{ steps.version.outputs.tag }}" \
+            -f tag="${{ steps.version.outputs.tag }}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

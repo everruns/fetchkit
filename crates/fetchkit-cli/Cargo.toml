@@ -9,15 +9,23 @@ description = "Command line interface for Fetchkit web content fetching tool"
 keywords.workspace = true
 categories.workspace = true
 readme = "../../README.md"
+default-run = "fk"
 
 [lib]
 name = "fetchkit_cli"
 path = "src/lib.rs"
 
+# Decision: the command is `fk` (short, primary); `fetchkit` is the same
+# program under the product name. Both run `fetchkit_cli::run`. CLI docs stay
+# off so rustdoc doesn't collide with the library's `fetchkit` output.
 [[bin]]
-# Keep CLI docs off so rustdoc doesn't collide with the library's `fetchkit` output.
+name = "fk"
+path = "src/bin/fk.rs"
+doc = false
+
+[[bin]]
 name = "fetchkit"
-path = "src/main.rs"
+path = "src/bin/fetchkit.rs"
 doc = false
 
 [features]

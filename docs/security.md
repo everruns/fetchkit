@@ -75,7 +75,7 @@ let tool = ToolBuilder::new()
 CLI usage:
 
 ```bash
-fetchkit fetch https://example.com --bot-auth-key <base64url-seed> --bot-auth-agent bot.example.com
+fk fetch https://example.com --bot-auth-key <base64url-seed> --bot-auth-agent bot.example.com
 ```
 
 See [`knowledge/security/bot-auth.md`](../knowledge/security/bot-auth.md) for the full protocol design.

@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 /// Path to the built binary — `cargo test` puts it in target/debug
 fn fetchkit_bin() -> String {
     // cargo sets this env var for integration tests
-    env!("CARGO_BIN_EXE_fetchkit").to_string()
+    env!("CARGO_BIN_EXE_fk").to_string()
 }
 
 // ============================================================================
@@ -305,4 +305,50 @@ fn test_mcp_unknown_method() {
         serde_json::from_str(stdout.lines().next().unwrap()).expect("Should be valid JSON");
     assert!(resp["error"].is_object());
     assert_eq!(resp["error"]["code"], -32601);
+}
+
+// ============================================================================
+// fk and fetchkit are the same command
+// ============================================================================
+
+// The command ships as `fk` and as `fetchkit`: same program, usage follows argv[0],
+// `--version` keeps the product name (the Homebrew formula test matches it).
+#[test]
+fn fk_and_fetchkit_binaries_are_the_same_cli() {
+    for (exe, name) in [
+        (env!("CARGO_BIN_EXE_fk"), "fk"),
+        (env!("CARGO_BIN_EXE_fetchkit"), "fetchkit"),
+    ] {
+        let help = Command::new(exe).arg("--help").output().unwrap();
+        assert!(help.status.success(), "{name} --help failed");
+        let stdout = String::from_utf8_lossy(&help.stdout);
+        assert!(
+            stdout.contains(&format!("Usage: {name} ")),
+            "{name}: {stdout}"
+        );
+
+        let version = Command::new(exe).arg("--version").output().unwrap();
+        assert!(version.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&version.stdout).trim(),
+            format!("fetchkit {}", env!("CARGO_PKG_VERSION"))
+        );
+
+        let bare = Command::new(exe).output().unwrap();
+        assert_eq!(bare.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&bare.stderr)
+                .starts_with(&format!("Usage: {name} fetch <URL>")),
+            "{name} bare usage"
+        );
+    }
+}
+
+#[test]
+fn fk_rejects_unknown_subcommand() {
+    let output = Command::new(fetchkit_bin())
+        .arg("frobnicate")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
 }

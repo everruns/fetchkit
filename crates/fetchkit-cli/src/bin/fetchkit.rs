@@ -1,5 +1,5 @@
-//! Fetchkit CLI binary. All logic lives in the library (`fetchkit_cli::run`)
-//! so embedders such as bashkit expose the exact same interface.
+//! `fetchkit`: the long name of the `fk` command. Same program; kept so the
+//! product name works as a command too. Usage text follows argv[0].
 
 #[tokio::main]
 async fn main() {

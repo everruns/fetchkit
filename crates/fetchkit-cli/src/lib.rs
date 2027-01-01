@@ -1,6 +1,6 @@
 //! Fetchkit CLI as a library.
 //!
-//! The `fetchkit` binary is a thin wrapper around [`run`]. Embedders (e.g. the
+//! The `fk` binary (also installed as `fetchkit`) is a thin wrapper around [`run`]. Embedders (e.g. the
 //! bashkit `fetchkit` builtin) call the same [`run`] with their own [`CliHost`],
 //! so the command line interface (flags, help, version, errors, output) is the
 //! same code everywhere.
@@ -8,9 +8,9 @@
 //! # Usage
 //!
 //! ```text
-//! fetchkit fetch <URL> [--output md|json] [--user-agent <UA>]
-//! fetchkit mcp
-//! fetchkit --llmtxt
+//! fk fetch <URL> [--output md|json] [--user-agent <UA>]
+//! fk mcp
+//! fk --llmtxt
 //! ```
 
 // Decisions:
@@ -123,7 +123,7 @@ pub trait CliHost: Send + Sync {
     }
 }
 
-/// [`CliHost`] for the standalone `fetchkit` binary: real stdio and env.
+/// [`CliHost`] for the standalone `fk` binary: real stdio and env.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NativeHost;
 
@@ -185,6 +185,13 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    // Usage text follows argv[0] (`fk` or `fetchkit`), like clap's own usage lines.
+    let bin = args
+        .first()
+        .and_then(|a| std::path::Path::new(a).file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "fk".to_string());
     let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(e) => {
@@ -197,7 +204,7 @@ where
             return e.exit_code();
         }
     };
-    match execute(cli, host).await {
+    match execute(cli, &bin, host).await {
         Ok(()) => 0,
         Err(Exit(code)) => code,
     }
@@ -240,7 +247,7 @@ fn writeln_out(host: &dyn CliHost, text: &str) -> Result<(), Exit> {
     }
 }
 
-async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
+async fn execute(cli: Cli, bin: &str, host: &dyn CliHost) -> Result<(), Exit> {
     if cli.llmtxt {
         return writeln_out(host, &TOOL_LLMTXT);
     }
@@ -419,9 +426,9 @@ async fn execute(cli: Cli, host: &dyn CliHost) -> Result<(), Exit> {
             .await
         }
         None => {
-            host.write_stderr(
-                "Usage: fetchkit fetch <URL>\n   or: fetchkit mcp\n   or: fetchkit --help\n",
-            );
+            host.write_stderr(&format!(
+                "Usage: {bin} fetch <URL>\n   or: {bin} mcp\n   or: {bin} --help\n"
+            ));
             Err(Exit(1))
         }
     }
