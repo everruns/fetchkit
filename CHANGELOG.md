@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- On the markkit page path, JSON-LD blocks come from markkit's parsed page instead of a second scan of the raw HTML (about 3% less processing per page). JSON-LD inside HTML comments or `<template>` is no longer read there, as a browser would not run it either. Output identical on 372 test pages.
+
 - Markdown output (without include/exclude selectors) is read from markkit's parsed page: markkit parses the raw HTML once and fetchkit picks the content and metadata from its events, instead of running its own tokenizer, boilerplate strip and readable scan and then having markkit parse the picked HTML again. Docs pages: ~3.3 → ~2.5 ms per page, 758 → 855 pages/s end to end at 64 in flight. WCXB quality unchanged (agent F1 0.775). Small output differences: `&nbsp;` stays a no-break space in titles, headings and link text, links inside `<template>` are no longer listed, and misnested links are repaired as browsers do. New `HtmlToMarkdownConverter::render_page` hook and `RenderedPage` type. Metadata and content picking share one walk over markkit's events. Requires markkit 0.5.0.
 
 - **Breaking:** `ContentProcessorInput` has a new `text` field: the body already decoded by fetchkit's charset rules, or `None`. The fetcher passes the text it decoded for HTML sniffing, so the HTML processor no longer decodes the same bytes again (~0.1 ms per 330 KB page). Code that builds `ContentProcessorInput` adds `text: None`.

@@ -318,6 +318,10 @@ fn tag_source(el: &ElementView<'_>) -> String {
 struct MetaWalk<'h> {
     collector: MetadataCollector<'h>,
     skip: usize,
+    /// Text of the JSON-LD script being read, and the blocks read so far
+    /// (from the parsed page, not a second scan of the raw HTML).
+    ld_text: Option<String>,
+    json_ld: Vec<serde_json::Value>,
 }
 
 impl<'h> MetaWalk<'h> {
@@ -325,10 +329,33 @@ impl<'h> MetaWalk<'h> {
         Self {
             collector: MetadataCollector::new(Some(headings)),
             skip: 0,
+            ld_text: None,
+            json_ld: Vec::new(),
         }
     }
 
     fn event(&mut self, ev: &Event<'_>) {
+        match ev {
+            Event::Text(t) if self.ld_text.is_some() => {
+                if let Some(buf) = &mut self.ld_text {
+                    buf.push_str(t.text());
+                }
+                return;
+            }
+            Event::Start(el)
+                if el.name() == "script"
+                    && self.json_ld.len() < crate::convert::MAX_JSON_LD_BLOCKS
+                    && el.attr("type").is_some_and(crate::convert::is_json_ld_type) =>
+            {
+                self.ld_text = Some(String::new());
+            }
+            Event::End(el) if el.name() == "script" => {
+                if let Some(text) = self.ld_text.take() {
+                    self.json_ld.extend(crate::convert::json_ld_block(&text));
+                }
+            }
+            _ => {}
+        }
         match ev {
             Event::Text(t) if self.skip == 0 => self.collector.text(t.text(), true),
             Event::Text(_) => {}
@@ -367,7 +394,8 @@ pub(crate) fn render_markdown(
     let mut headings = HeadingCollector::default();
     let mut meta = MetaWalk::new(&mut headings);
     let mut w = walk(&page, &mut meta, focus != ContentFocus::Full);
-    let mut metadata = meta.collector.finish(crate::convert::extract_json_ld(html));
+    let json_ld = std::mem::take(&mut meta.json_ld);
+    let mut metadata = meta.collector.finish(json_ld);
     metadata.headings = headings.headings;
     let (pick, method) = match focus {
         ContentFocus::Full => (Pick::Body(false), "full"),
@@ -455,6 +483,26 @@ mod tests {
         assert_eq!(page.method, "full");
         assert!(page.markdown.contains("Home") && page.markdown.contains("Footer text"));
         assert!(!page.markdown.contains("not text"));
+    }
+
+    #[test]
+    fn json_ld_from_events() {
+        let html = r#"<html><head><title>T</title>
+<script type="application/ld+json">{"@type":"Article","headline":"H &amp; I"}</script>
+<script type=" Application/LD+JSON "><!-- [1, 2] --></script>
+<script type="application/ld+json">not json</script>
+<script type="text/javascript">{"@type":"Nope"}</script>
+<!-- <script type="application/ld+json">{"@type":"Commented"}</script> -->
+<template><script type="application/ld+json">{"@type":"Template"}</script></template>
+</head><body><p>Body text here.</p></body></html>"#;
+        let meta = render(html, ContentFocus::Full).metadata;
+        assert_eq!(
+            meta.json_ld,
+            vec![
+                serde_json::json!({"@type":"Article","headline":"H &amp; I"}),
+                serde_json::json!([1, 2]),
+            ]
+        );
     }
 
     #[test]
