@@ -1981,7 +1981,7 @@ fn split_keywords(value: &str) -> Vec<String> {
 const MAX_KEYWORDS: usize = 32;
 /// JSON-LD blocks read per page, and the largest one parsed.
 // THREAT[TM-DOS-006]: JSON-LD parsing bounded by block count and size; serde_json caps nesting.
-const MAX_JSON_LD_BLOCKS: usize = 8;
+pub(crate) const MAX_JSON_LD_BLOCKS: usize = 8;
 const MAX_JSON_LD_BYTES: usize = 64 * 1024;
 /// Serialized JSON-LD returned per page.
 const MAX_JSON_LD_KEPT_BYTES: usize = 16 * 1024;
@@ -2006,26 +2006,39 @@ pub(crate) fn extract_json_ld(html: &str) -> Vec<serde_json::Value> {
             break;
         };
         from = close;
-        let is_json_ld = extract_attribute(&html[start..tag_end], "type")
-            .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/ld+json"));
-        let body = html[tag_end + 1..close].trim();
-        if !is_json_ld || body.is_empty() || body.len() > MAX_JSON_LD_BYTES {
+        let is_json_ld =
+            extract_attribute(&html[start..tag_end], "type").is_some_and(|t| is_json_ld_type(&t));
+        if !is_json_ld {
             continue;
         }
-        // Some sites wrap the block in an HTML comment or CDATA.
-        let body = body
-            .trim_start_matches("<!--")
-            .trim_end_matches("-->")
-            .trim_start_matches("//<![CDATA[")
-            .trim_end_matches("//]]>")
-            .trim();
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
-            if value.is_object() || value.is_array() {
-                blocks.push(value);
-            }
+        if let Some(value) = json_ld_block(&html[tag_end + 1..close]) {
+            blocks.push(value);
         }
     }
     blocks
+}
+
+/// Whether a script `type` value marks JSON-LD.
+pub(crate) fn is_json_ld_type(value: &str) -> bool {
+    value.trim().eq_ignore_ascii_case("application/ld+json")
+}
+
+/// The JSON object or array in one JSON-LD script's text, when it parses.
+pub(crate) fn json_ld_block(text: &str) -> Option<serde_json::Value> {
+    let body = text.trim();
+    if body.is_empty() || body.len() > MAX_JSON_LD_BYTES {
+        return None;
+    }
+    // Some sites wrap the block in an HTML comment or CDATA.
+    let body = body
+        .trim_start_matches("<!--")
+        .trim_end_matches("-->")
+        .trim_start_matches("//<![CDATA[")
+        .trim_end_matches("//]]>")
+        .trim();
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .filter(|value| value.is_object() || value.is_array())
 }
 
 /// Fill the fields the HTML left empty from the page's main JSON-LD item, and keep the blocks.

@@ -1,5 +1,9 @@
 # Fetchkit Knowledge Update Log
 
+## 2027-01-01
+
+* **JSON-LD from markkit's events**: on the markkit page path JSON-LD blocks are read from `ld+json` script text in markkit's events instead of a second scan of the raw page (same block and byte limits). Script text inside comments or `<template>` is no longer read there. Output identical on the 372-page harness.
+
 ## 2026-12-31
 
 * **markkit parses, fetchkit picks**: with markkit's `parse_html_page` (markkit #162), Markdown output without selectors no longer runs fetchkit's tokenizer, boilerplate strip or readable scan: markkit parses the raw page once, fetchkit walks its events for metadata and candidate counts, picks a node and markkit renders it. Design agreed with markkit after measuring that fetchkit's five passes cost ~1.8 ms of ~3.3 ms per docs page; a fetchkit-side event tokenizer was dropped in favour of markkit owning HTML parsing. Saved-docs processing 3.32 → 2.53 ms/page; raw pages that markkit's streaming builder rejects fall back to html5ever (~4 ms), so WCXB-type pages got slower (2.80 → 3.35 ms). Gate is WCXB no regression rather than byte identity. See [Fetchers](foundations/fetchers.md), TM-CONV-001.
