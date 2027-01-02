@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- markkit main (#170, 2.5x faster HTML to Markdown): fetchkit HTML processing 1.65 → 1.25 ms per docs page with identical output; ~1,000 → ~1,200 pages/s on the saved-docs benchmark.
+
 - On the markkit page path, JSON-LD blocks come from markkit's parsed page instead of a second scan of the raw HTML (about 3% less processing per page). JSON-LD inside HTML comments or `<template>` is no longer read there, as a browser would not run it either. Output identical on 372 test pages.
 
 - Markdown output (without include/exclude selectors) is read from markkit's parsed page: markkit parses the raw HTML once and fetchkit picks the content and metadata from its events, instead of running its own tokenizer, boilerplate strip and readable scan and then having markkit parse the picked HTML again. Docs pages: ~3.3 → ~2.5 ms per page, 758 → 855 pages/s end to end at 64 in flight. WCXB quality unchanged (agent F1 0.775). Small output differences: `&nbsp;` stays a no-break space in titles, headings and link text, links inside `<template>` are no longer listed, and misnested links are repaired as browsers do. New `HtmlToMarkdownConverter::render_page` hook and `RenderedPage` type. Metadata and content picking share one walk over markkit's events. Requires markkit 0.5.0.
